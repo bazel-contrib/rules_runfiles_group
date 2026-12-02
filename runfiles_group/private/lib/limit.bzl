@@ -5,7 +5,7 @@ load("//runfiles_group/private/lib:names.bzl", "described_name", "name_str", "so
 load("//runfiles_group/private/lib:packager.bzl", "check_ctx", "check_ops")
 load("//runfiles_group/private/lib:partial.bzl", "relabel")
 load("//runfiles_group/private/lib:resolve.bzl", "disjoint_inputs", "make_merged")
-load("//runfiles_group/private/lib:resolved.bzl", "ordered_groups", "raise_executable_group")
+load("//runfiles_group/private/lib:resolved.bzl", "make_resolved", "raise_executable_group")
 
 def _effective_weight(entry, default_weight):
     return entry.weight if entry.weight != None else default_weight
@@ -81,7 +81,7 @@ def limit(ctx, ops, resolved, *, max_groups, default_weight = 0, merged_group_na
 
     finalize(..., max_groups = N) is this, applied to finalize()'s own result. Call
     it separately when the limit depends on what finalize() returned -- on whether
-    an executable_group survived the hint transforms, say. Merges stay within a
+    an executable_group survived the hint policies, say. Merges stay within a
     rank and never touch a do_not_merge group, prefer pairs that share a
     merge_affinity ("" is the shared "no affinity" bucket), and then the two
     lightest by weight. Each merged group is built with one ops.merge call.
@@ -110,17 +110,14 @@ def limit(ctx, ops, resolved, *, max_groups, default_weight = 0, merged_group_na
         fail("runfiles_groups.limit: max_groups must be an int >= 0, got ", repr(max_groups))
     if type(default_weight) != INT_TYPE or default_weight < 0:
         fail("runfiles_groups.limit: default_weight must be an int >= 0, got ", repr(default_weight))
+    protected = getattr(resolved, "protected", {})
+    members = dict(getattr(resolved, "members", {g.name: (g.name,) for g in resolved.groups}))
     executable_group = resolved.executable_group
     by_name = resolved.by_name
     if executable_group_last:
         by_name = raise_executable_group(by_name, executable_group)
     if len(by_name) <= max_groups:
-        return struct(
-            groups = ordered_groups(by_name, executable_group, executable_group_last),
-            by_name = by_name,
-            executable_group = executable_group,
-            group_count = len(by_name),
-        )
+        return _result(resolved, by_name, executable_group, executable_group_last, members, max_groups)
 
     by_name = dict(by_name)
 
@@ -146,7 +143,7 @@ def limit(ctx, ops, resolved, *, max_groups, default_weight = 0, merged_group_na
     by_rank = {}
     sort_keys = {}
     for name, entry in by_name.items():
-        if entry.do_not_merge:
+        if entry.do_not_merge or name in protected:
             # Never bucketed, so never compared: no sort key needed. It cannot
             # become bucketed later either -- the only name added below is
             # out_name, and a collision with an existing group already fails.
@@ -219,6 +216,7 @@ def limit(ctx, ops, resolved, *, max_groups, default_weight = 0, merged_group_na
             "do_not_merge": False,
             "weight": light_weight + heavy_weight,
         })
+        members[out_name] = members.pop(lighter) + members.pop(heavier)
         by_name[out_name] = merged
         sort_keys[out_name] = sort_key(out_name)
         _bucket_add(by_rank_affinity, _affinity_key(merged), out_name)
@@ -233,9 +231,24 @@ def limit(ctx, ops, resolved, *, max_groups, default_weight = 0, merged_group_na
         merged = by_name[name]
         by_name[name] = make_merged(ctx, ops, name, disjoint_inputs(acc), merged, merged.weight)
 
-    return struct(
-        groups = ordered_groups(by_name, executable_group, executable_group_last),
-        by_name = by_name,
-        executable_group = executable_group,
-        group_count = len(by_name),
+    return _result(resolved, by_name, executable_group, executable_group_last, members, max_groups)
+
+def _result(previous, by_name, executable_group, executable_group_last, members, max_groups):
+    protected = getattr(previous, "protected", {})
+    budget = struct(
+        requested = max_groups,
+        actual = len(by_name),
+        unmet = len(by_name) > max_groups,
+        protected = len(protected),
+        do_not_merge = len([g for g in by_name.values() if g.do_not_merge]),
+        ranks = sorted({g.rank: True for g in by_name.values()}),
+    )
+    return make_resolved(
+        by_name,
+        executable_group,
+        executable_group_last,
+        protected = protected,
+        members = members,
+        trace = getattr(previous, "trace", ()),
+        budgets = getattr(previous, "budgets", ()) + (budget,),
     )

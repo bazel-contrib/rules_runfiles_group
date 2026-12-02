@@ -72,7 +72,7 @@ http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_
 http_file(
     name = "irs_f1040",
     integrity = "sha256-PTHCJt8NGJztgOA50Bzw+IIMEBloGg8MpiZN4ne36YI=",
-    urls = ["https://www.irs.gov/pub/irs-pdf/f1040.pdf"],
+    urls = ["https://www.irs.gov/pub/irs-prior/f1040--2025.pdf"],
 )
 
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
@@ -81,3 +81,9 @@ go_sdk.from_file(go_mod = "//:go.mod")
 go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
 go_deps.from_file(go_mod = "//:go.mod")
 use_repo(go_deps, "net_starlark_go")
+
+bazel_dep(name = "policy_context", version = "", dev_dependency = True)
+local_path_override(
+    module_name = "policy_context",
+    path = "policy_context",
+)

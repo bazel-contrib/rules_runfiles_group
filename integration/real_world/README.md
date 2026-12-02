@@ -1,0 +1,83 @@
+# Real-project validation
+
+These scripts add validation targets to **disposable checkouts**. They do not
+change the projects' application source. `prepare.py` updates the language rule
+to the runfiles-group producer snapshot, adds the local grouping and image rules,
+and declares four packagings of the same executable: unlimited, automatic,
+protected buckets, and repository buckets.
+
+Projects selected:
+
+- [Google Grain](https://github.com/google/grain), revision
+  `999b27fd384502cbad3639ebd7fed3ba12248332`:
+  `//grain/_src/python/dataset/transformations:batch_test`. This exercises the
+  batching/data-loader stack, JAX, NumPy, SciPy, protobuf, and a native pybind
+  extension. Use its CI Bazel version, 7.2.1, and Python 3.11. Its pinned protobuf
+  28.3 does not load under Bazel 8.6.0's autoload defaults.
+- [Closure Compiler](https://github.com/google/closure-compiler), revision
+  `46c5e2daf0a12eda7eadbcd51e5a8f33f16982a3`: `//:compiler_uberjar`.
+  Use its `.bazelversion` (8.6.0). Its generation actions require `node` on the
+  action PATH; validation uses Node 22.14.0, downloaded from nodejs.org and
+  checked against the release's SHA-256 manifest.
+
+First build/run the original targets to establish a baseline. The candidate producer snapshots are validated on **Bazel 9.3.3**. Grain's
+validation overlay upgrades protobuf to 36.2 and migrates its one Python proto
+rule to the current API. This is necessary for newer Bazel; it does not validate
+Grain's TensorFlow compatibility. Closure Compiler also receives explicit Java
+and shell rule loads, and its old jar-jar rule gets explicit Java provider loads.
+C++/shell autoloading remains enabled for older transitive build macros.
+Bazel 8 trials exposed a Python toolchain-alias
+failure and a Java autoload cycle, tracked separately from grouping policies.
+
+Then run:
+
+```sh
+python3 integration/real_world/prepare.py grain /path/to/grain \
+  --rules-img /path/to/rules_img --img-tool /path/to/built/img
+python3 integration/real_world/prepare.py closure-compiler /path/to/closure-compiler \
+  --rules-img /path/to/rules_img --img-tool /path/to/built/img
+```
+
+The image tool must come from the same rules_img checkout. Reusing its already
+built executable avoids adding the image tool's own Go/protobuf development
+module graph to these projects. The generated `rgi_validation/validation.bazelrc`
+contains the registry and local override flags; pass it with Bazel's startup
+option `--bazelrc=rgi_validation/validation.bazelrc` in addition to the project's
+own `.bazelrc`.
+
+Grain's Bazel 7 BUILD files use native Python rules. The overlay adds explicit
+rules_python loads so the candidate producer implementation is actually used.
+The application and test source remain unchanged. Protected ML selectors use
+stable distribution names; repository selectors use the project's own mapping.
+
+Build each `rgi_unlimited`, `rgi_auto`, `rgi_protected`, and `rgi_by_repo` target
+printed by `prepare.py`, adding `--output_groups=+runfiles_groups`. For Grain,
+also set `--@rules_python//python/config_settings:python_version=3.11` and
+`--@com_google_protobuf//bazel/toolchains:prefer_prebuilt_protoc=true`. Set
+`USE_BAZEL_VERSION=9.3.3` for candidate builds.
+
+```sh
+python3 integration/real_world/compare.py /path/to/grain \
+  grain/_src/python/dataset/transformations /path/to/new/grain-extractions
+python3 integration/real_world/compare.py /path/to/closure-compiler \
+  '' /path/to/new/compiler-extractions
+```
+
+Comparison extracts all layers in order and checks that every policy preserves
+file contents, symlinks, and file modes relative to unlimited packaging. It
+records selector matches, budgets, duplicate paths, and layer digests in
+`summary.json`. Each extraction contains `app/run`; run the actual batching test
+or compiler from that extraction as the runtime check. This checks representative
+production dependency graphs, not the entirety of either upstream test suite.
+
+To check cache isolation on the real Grain graph, after building the protected
+variant:
+
+```sh
+python3 integration/real_world/grain_stability.py /path/to/grain /path/to/stability.json
+```
+
+This appends a comment to `grain/_src/python/options.py`, rebuilds the protected
+packaging, checks both ML layer digests stay identical and the application layer
+changes, then restores the source in a `finally` block. Rebuild the target once
+more afterward to restore its output artifacts as well.

@@ -17,13 +17,13 @@ for that.
         The aspect implementation's body: MyInfo(**aspect_step(...)).
     packager.finalize(ctx, info, ops, aspect_hints = , max_groups = ,
                       default_weight = , merged_group_name = )
-        Runs once at the root: flattens, combines, transforms, limits and orders.
+        Runs once at the root: flattens, combines, applies policies, limits and orders.
     packager.limit(ctx, ops, resolved, max_groups = , default_weight = , merged_group_name = )
         finalize()'s max_groups step on its own.
     packager.IDENTITY_OPS
         The packager whose handle is the runfiles content itself. Used for testing.
     packager.resolved(groups, executable_group = ) / packager.derive()
-        What a RunfilesGroupTransformInfo transform returns, and how it edits a
+        What a grouping policy returns, and how it edits a
         group's metadata.
     packager.files(content) / packager.runfiles(ctx, content) / packager.union(ctx, contents)
         Read and combine runfiles content values.
@@ -49,6 +49,8 @@ load(
     "packager_ops",
 )
 load("//runfiles_group/private/lib:partial.bzl", "derive")
+load("//runfiles_group/private/lib:policy.bzl", "policy_report")
+load("//runfiles_group/private/lib:policy_attrs.bzl", "POLICY_ATTRS", "policy_from_ctx")
 load("//runfiles_group/private/lib:resolved.bzl", "resolved_groups")
 load("//runfiles_group/private/providers:runfiles_group_info.bzl", "DEFAULT_METADATA", "KINDS")
 
@@ -60,6 +62,9 @@ packager = struct(
     aspect_step = aspect_step,
     finalize = finalize,
     limit = limit,
+    POLICY_ATTRS = POLICY_ATTRS,
+    policy_from_ctx = policy_from_ctx,
+    policy_report = policy_report,
     IDENTITY_OPS = IDENTITY_OPS,
     resolved = resolved_groups,
     derive = derive,

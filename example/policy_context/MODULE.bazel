@@ -1,0 +1,4 @@
+module(name = "policy_context")
+
+bazel_dep(name = "rules_runfiles_group", repo_name = "rgi")
+bazel_dep(name = "bazel_skylib", version = "1.9.0", repo_name = "bar")

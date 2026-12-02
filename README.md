@@ -61,7 +61,7 @@ Tested against Bazel 7, 8, 9 and rolling.
 | `RunfilesGroupDescriberInfo` | the `_aspect_rule_hints` attribute of participating rules | Holds the function that describes a rule's groups. |
 | `RunfilesGroupInfo` | a describer, in `describe.node(add = ...)` | Runfiles a target adds to one group, with ordering and merge metadata. |
 | `RunfilesGroupPartialInfo` | a packager's aspect | One target's piece of a group, materialized by the packager. |
-| `RunfilesGroupTransformInfo` | an `aspect_hints` target | Transforms the finalized group set (drop a group, remap names, re-rank). |
+| `RunfilesGroupPolicyInfo` | a policy target | Selects and groups runfiles at the consuming target, also usable in `aspect_hints`. |
 
 The full API reference is generated from the docstrings in
 [`runfiles_group/describe.bzl`](runfiles_group/describe.bzl) (for rules),
@@ -82,24 +82,33 @@ The full API reference is generated from the docstrings in
 packaging rules use the flat runfiles from `DefaultInfo`. If it does, you get smarter layer
 splitting with no change to your `BUILD` files.
 
-**Customizing groups with `aspect_hints`.** Rulesets may ship hint targets as mixins that adjust
-how groups are transformed — for example, one that drops the interpreter group because the base
-image already has it:
+**Customizing groups.** Declare a reusable policy with familiar target patterns:
 
 ```starlark
-load("@rules_foo//foo:hints.bzl", "skip_interpreter")
+load("@rules_runfiles_group//runfiles_group:policy.bzl", "grouping", "runfiles_group_policy")
 
-skip_interpreter(name = "skip_interpreter")
-
-foo_binary(
-    name = "app",
-    aspect_hints = [":skip_interpreter"],
-    ...
+runfiles_group_policy(
+    name = "packaging_policy",
+    buckets = [
+        grouping.bucket(name = "vendor", matches = ["@vendor//..."], max_groups = 2),
+        grouping.keep(["//app:__pkg__ except //app:assets"]),
+    ],
 )
 ```
 
-Hints work by attaching `RunfilesGroupTransformInfo`, which packaging rules pick up through an
-aspect; several can be combined on one target. See [the finalize step](#the-finalize-step).
+Pass `runfiles_group_policy = ":packaging_policy"` on a supporting packaging rule,
+or set `--@rules_runfiles_group//runfiles_group:default_policy=//packaging:packaging_policy`.
+An explicit `@rules_runfiles_group//runfiles_group:auto` bypasses the workspace default.
+Policies can also be attached to the binary's `aspect_hints`; the packager's policy runs last.
+Unmatched groups keep the default weight-aware merging behavior.
+
+`//foo/...` and `//foo:__subpackages__` select the package and its descendants;
+`//foo:*` and `//foo:__pkg__` select the exact package. Patterns resolve in the BUILD
+file declaring the policy: `//` means **that repository**, and `@vendor` uses **its
+repository mapping**. Selection creates no dependency on the selected targets.
+
+See [Grouping policies](docs/grouping-policies.md) for the selector language,
+protected buckets, Python distribution matching, custom policies, reports, and migration.
 
 ---
 
@@ -540,8 +549,8 @@ and `[]` before that.
 2. **Combines groups that share a name** — all of them with `dedup = "root"`, only those that met
    for the first time at the root with `dedup = "eager"` — forwarding identical ones once and
    merging the rest with your `merge`.
-3. **Applies transforms** from every `aspect_hints` entry providing
-   `RunfilesGroupTransformInfo`, in order, re-validating each result.
+3. **Applies policies** from every `aspect_hints` entry providing
+   `RunfilesGroupPolicyInfo`, then the selected packaging policy.
 4. **Merges down to `max_groups`**, if given — see [Group count limits](#group-count-limits).
 5. **Orders by `(rank, name)`**, with the executable group last. Before merging, the executable
    group takes the highest rank of all present groups, so it still merges with the groups at that
@@ -555,7 +564,10 @@ It returns `struct(groups, by_name, executable_group, group_count)`, where `grou
 # In an aspect, hints are ctx.rule.attr.aspect_hints; in a rule that cannot see
 # them, pass []. The argument is mandatory on purpose: with a default, the correct
 # call and the one that silently ignores every user hint look identical.
-resolved = packager.finalize(ctx, binary[MyLayersInfo], _OPS, aspect_hints = hints, max_groups = 5)
+resolved = packager.finalize(
+    ctx, binary[MyLayersInfo], _OPS, aspect_hints = hints,
+    policy = packager.policy_from_ctx(ctx), max_groups = 5,
+)
 if resolved.group_count > 5:
     fail("could not reduce to 5 groups")  # do_not_merge / rank constraints
 
@@ -596,10 +608,19 @@ Each merged group is built with one call to your `merge`, however many steps pro
 `finalize()`'s result — reserving a layer for the executable only if no group carries it, say —
 call `finalize()` without `max_groups` and then `packager.limit(ctx, ops, resolved,
 max_groups = N)` yourself, with the same `executable_group_last`.
-`do_not_merge` groups are never touched, so `max_groups` may be unreachable — the caller **must**
+`do_not_merge` groups and policy-protected outputs are never touched, so `max_groups` may be unreachable — the caller **must**
 check `group_count`. The optional `merged_group_name` callback receives the two names in their
 original form and may return either; a merged group is rarely still one target's, so a string built
 with `packager.name_str()` is the usual answer.
+
+### Selecting a policy
+
+Add `packager.POLICY_ATTRS` to the consuming rule's attributes and pass
+`policy = packager.policy_from_ctx(ctx)` to `finalize()`. Read these attributes only
+at the consumer, not in the dependency-walking aspect. The explicit attribute accepts
+`select()` and defaults to the `default_policy` label flag in the consumer's configuration.
+`packager.policy_report(resolved)` returns JSON-ready membership and budget diagnostics.
+Expose them as an output group named `runfiles_groups`.
 
 ### Respecting `aspect_hints`
 

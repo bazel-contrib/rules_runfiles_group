@@ -1,0 +1,150 @@
+"""Apply grouping policies at the consuming target, without walking files."""
+
+load(":limit.bzl", "limit")
+load(":names.bzl", "described_name", "name_str", "sort_key")
+load(":partial.bzl", "derive")
+load(":resolved.bzl", "make_resolved", "raise_executable_group")
+load(":selector.bzl", "matches")
+
+def _description(policy, index, operation):
+    return "{} operation {} ({} {})".format(policy.owner, index + 1, operation["kind"], operation.get("name", operation["matches"]))
+
+def apply_policy(ctx, ops, resolved, policy, *, default_weight = 0, executable_group_last = True):
+    """Apply compiled operations and retain protection for subsequent limit calls.
+
+    All matching precedes mutation. Callbacks return instructions, never handles.
+    Bucket merges reuse limit(), including its disjoint-piece merge planning.
+
+    Args:
+        ctx: Consuming rule or aspect context, passed to merge operations.
+        ops: Packager operations, or deferred operations during finalize.
+        resolved: The incoming resolved groups and their root-only metadata.
+        policy: RunfilesGroupPolicyInfo with compiled instructions.
+        default_weight: Effective weight for groups without weight estimates.
+        executable_group_last: Whether executable ordering raises its rank.
+
+    Returns:
+        Resolved groups with protection, original membership, and report details.
+    """
+    operations = list(policy.operations)
+    if policy.callback != None:
+        operations.extend(policy.callback(resolved, policy.data))
+    if not operations:
+        return resolved
+    selected = []
+    trace = list(resolved.trace)
+    for i, operation in enumerate(operations):
+        if operation["kind"] not in ["override", "exclude", "bucket", "keep", "by_repo"]:
+            fail("unknown policy operation: " + operation["kind"])
+        names = [group.name for group in resolved.groups if matches(operation["selector"], group.name)]
+        if operation.get("require_match", False) and not names:
+            fail("{} matched no groups".format(_description(policy, i, operation)))
+        selected.append(names)
+        trace.append(struct(operation = _description(policy, i, operation), matches = tuple(names)))
+
+    by_name = dict(resolved.by_name)
+    protected = dict(resolved.protected)
+    members = dict(resolved.members)
+    executable = resolved.executable_group
+    for operation, names in zip(operations, selected):
+        if operation["kind"] == "override":
+            for name in names:
+                by_name[name] = derive(by_name[name], **operation["metadata"])
+    for operation, names in zip(operations, selected):
+        if operation["kind"] == "exclude":
+            if executable in names:
+                fail("policy {} cannot exclude executable group {}".format(policy.owner, described_name(executable)))
+            for name in names:
+                by_name.pop(name, None)
+                protected.pop(name, None)
+                members.pop(name, None)
+    if executable_group_last:
+        by_name = raise_executable_group(by_name, executable)
+
+    claimed = {}
+    batches = []
+    bucket_names = {}
+    for i, operation in enumerate(operations):
+        kind = operation["kind"]
+        if kind not in ["bucket", "keep"]:
+            continue
+        description = _description(policy, i, operation)
+        names = [name for name in selected[i] if name in by_name]
+        for name in names:
+            if name in claimed:
+                fail("{} matches both {} and {}".format(described_name(name), claimed[name], description))
+            claimed[name] = description
+        if kind == "keep":
+            for name in names:
+                protected[name] = description
+        else:
+            if operation["name"] in bucket_names:
+                fail("duplicate bucket name: " + operation["name"])
+            bucket_names[operation["name"]] = True
+            batches.append((operation["name"], names, operation["max_groups"], description))
+
+    repo_claimed = {}
+    for i, operation in enumerate(operations):
+        if operation["kind"] != "by_repo":
+            continue
+        description = _description(policy, i, operation)
+        repos = {}
+        for name in selected[i]:
+            if name not in by_name or name in claimed or type(name) != "Label":
+                continue
+            if name in repo_claimed:
+                fail("{} matches both {} and {}".format(described_name(name), repo_claimed[name], description))
+            repo_claimed[name] = description
+            group = by_name[name]
+            key = (name.repo_name, group.rank, group.merge_affinity if operation["preserve_affinity"] else "")
+            repos.setdefault(key, []).append(name)
+        for key in sorted(repos):
+            batches.append(("repo/" + json.encode(key), repos[key], 1, description))
+
+    budgets = list(resolved.budgets)
+    for bucket, names, maximum, description in batches:
+        if not names:
+            continue
+        subset = make_resolved(
+            {name: by_name[name] for name in names},
+            executable if executable in names else None,
+            members = {name: members[name] for name in names},
+        )
+        limited = limit(ctx, ops, subset, max_groups = maximum, default_weight = default_weight, executable_group_last = False)
+        for budget in limited.budgets:
+            budgets.append(struct(scope = description, **{field: getattr(budget, field) for field in dir(budget) if field not in ["to_json", "to_proto"]}))
+        for name in names:
+            by_name.pop(name)
+            protected.pop(name, None)
+            members.pop(name)
+        for index, group in enumerate(limited.groups):
+            # A bucket identity is explicitly named, never a representative Label.
+            new_name = "policy#{}#{}#{}".format(policy.owner, json.encode(bucket), index)
+            if new_name in by_name:
+                fail("policy output name collides with an existing group: " + new_name)
+            by_name[new_name] = derive(group, name = new_name)
+            protected[new_name] = description
+            members[new_name] = limited.members[group.name]
+            if group.name == limited.executable_group:
+                executable = new_name
+    return make_resolved(by_name, executable, executable_group_last, protected = protected, members = members, trace = trace, budgets = budgets)
+
+def _identity(name):
+    return dict(type = "label" if type(name) == "Label" else "named", name = name_str(name))
+
+def policy_report(resolved):
+    """Return JSON-ready membership and budget diagnostics, without file paths."""
+    return dict(
+        groups = [dict(
+            identity = _identity(group.name),
+            members = [_identity(name) for name in sorted(resolved.members[group.name], key = sort_key)],
+            weight = group.weight,
+            rank = group.rank,
+            merge_affinity = group.merge_affinity,
+            do_not_merge = group.do_not_merge,
+            protected_by = resolved.protected.get(group.name),
+            executable = group.name == resolved.executable_group,
+        ) for group in resolved.groups],
+        matches = [dict(operation = step.operation, groups = [_identity(name) for name in step.matches]) for step in resolved.trace],
+        budgets = resolved.budgets,
+    )

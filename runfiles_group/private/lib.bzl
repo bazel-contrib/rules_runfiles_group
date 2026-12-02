@@ -70,7 +70,7 @@ PACKAGER SIDE:
     runfiles_groups.finalize(ctx, info, ops, aspect_hints = , max_groups = ,
                              default_weight = , merged_group_name = )
         Flattens the partial groups, combines those that share a name,
-        honors aspect hints (transforms), merges groups down to max_groups,
+        honors aspect hint policies, merges groups down to max_groups,
         and orders by (rank, name). Returns struct(groups, by_name, executable_group, group_count),
         whose groups are RunfilesGroupPartialInfo.
     runfiles_groups.limit(ctx, ops, resolved, max_groups = , default_weight = ,
@@ -81,7 +81,7 @@ PACKAGER SIDE:
         The packager whose handle is the runfiles content itself, and whose merge
         is runfiles_groups.union(). Used for testing.
     runfiles_groups.resolved(groups, executable_group = ) / runfiles_groups.derive()
-        What a RunfilesGroupTransformInfo transform returns, and how it edits a
+        What a grouping policy returns, and how it edits a
         group's metadata.
     runfiles_groups.files(content) / runfiles_groups.runfiles(ctx, content) /
     runfiles_groups.union(ctx, contents)
@@ -101,10 +101,6 @@ runfiles_groups.RANK_EXECUTABLE
     dependencies at RANK_SHARED_DEPS (-100), and the executable / first-party code
     at RANK_EXECUTABLE (0, the default). The anchors are spaced far apart so finer
     sub-tiers can be slotted in between. See the README for details.
-
-runfiles_groups.RULE_ATTRS / runfiles_groups.is_enabled(ctx)
-    Deprecated. The global on/off switch predates on-demand collection through an
-    aspect, and nothing in the protocol reads it any more.
 """
 
 load("//runfiles_group/private/lib:aspect_step.bzl", "aspect_step")
@@ -113,9 +109,6 @@ load("//runfiles_group/private/lib:content.bzl", "content_files", "content_runfi
 load("//runfiles_group/private/lib:describe.bzl", "make_describer_rule", "make_merge_from", "make_node")
 load("//runfiles_group/private/lib:entry.bzl", "make_entry")
 load("//runfiles_group/private/lib:finalize.bzl", "finalize")
-
-# buildifier: disable=deprecated-function
-load("//runfiles_group/private/lib:flag.bzl", "RULE_ATTRS", "is_enabled")
 load("//runfiles_group/private/lib:limit.bzl", "limit")
 load("//runfiles_group/private/lib:names.bzl", "group_names", "index_by_name_str", "name_str")
 load(
@@ -127,6 +120,8 @@ load(
     "packager_ops",
 )
 load("//runfiles_group/private/lib:partial.bzl", "derive")
+load("//runfiles_group/private/lib:policy.bzl", "policy_report")
+load("//runfiles_group/private/lib:policy_attrs.bzl", "POLICY_ATTRS", "policy_from_ctx")
 load("//runfiles_group/private/lib:resolved.bzl", "resolved_groups")
 load("//runfiles_group/private/providers:runfiles_group_info.bzl", "DEFAULT_METADATA", "KINDS")
 
@@ -144,8 +139,11 @@ runfiles_groups = struct(
     aspect_step = aspect_step,
     finalize = finalize,
     limit = limit,
+    POLICY_ATTRS = POLICY_ATTRS,
+    policy_from_ctx = policy_from_ctx,
+    policy_report = policy_report,
     IDENTITY_OPS = IDENTITY_OPS,
-    # transforms
+    # metadata helpers
     resolved = resolved_groups,
     derive = derive,
     # content and naming helpers
@@ -162,7 +160,4 @@ runfiles_groups = struct(
     RANK_FOUNDATION = RANK_FOUNDATION,
     RANK_SHARED_DEPS = RANK_SHARED_DEPS,
     RANK_EXECUTABLE = RANK_EXECUTABLE,
-    # Deprecated global on/off switch (see //runfiles_group:enabled).
-    RULE_ATTRS = RULE_ATTRS,
-    is_enabled = is_enabled,
 )

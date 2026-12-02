@@ -1,12 +1,14 @@
 load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
-load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
+load(":policy.bzl", "runfiles_group_policy")
 
-bool_flag(
-    name = "enabled",
-    build_setting_default = False,
-    deprecation = """\
-This was a global option to enable/disable RunfileGroupInfo.
-Collection is now done on-demand using an aspect, so this is effectively a no-op.""",
+runfiles_group_policy(
+    name = "auto",
+    visibility = ["//visibility:public"],
+)
+
+label_flag(
+    name = "default_policy",
+    build_setting_default = ":auto",
     visibility = ["//visibility:public"],
 )
 
@@ -16,6 +18,7 @@ exports_files(
         "identity_packager.bzl",
         "lib.bzl",
         "packager.bzl",
+        "policy.bzl",
         "providers.bzl",
         "runfiles_group_analysis_test.bzl",
     ],
@@ -30,7 +33,7 @@ bzl_library(
         "//runfiles_group/private/providers:runfiles_group_describer_info",
         "//runfiles_group/private/providers:runfiles_group_info",
         "//runfiles_group/private/providers:runfiles_group_partial_info",
-        "//runfiles_group/private/providers:runfiles_group_transform_info",
+        "//runfiles_group/private/providers:runfiles_group_policy_info",
     ],
 )
 
@@ -65,6 +68,8 @@ bzl_library(
         "//runfiles_group/private/lib:names",
         "//runfiles_group/private/lib:packager",
         "//runfiles_group/private/lib:partial",
+        "//runfiles_group/private/lib:policy",
+        "//runfiles_group/private/lib:policy_attrs",
         "//runfiles_group/private/lib:resolved",
         "//runfiles_group/private/providers:runfiles_group_info",
     ],
@@ -74,9 +79,7 @@ bzl_library(
     name = "lib",
     srcs = ["lib.bzl"],
     visibility = ["//visibility:public"],
-    deps = [
-        "//runfiles_group/private:lib",
-    ],
+    deps = ["//runfiles_group/private:lib"],
 )
 
 bzl_library(
@@ -85,5 +88,16 @@ bzl_library(
     visibility = ["//visibility:public"],
     deps = [
         "//runfiles_group/private/rules:runfiles_group_analysis_test",
+    ],
+)
+
+bzl_library(
+    name = "policy",
+    srcs = ["policy.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//runfiles_group/private/lib:partial",
+        "//runfiles_group/private/lib:selector",
+        "//runfiles_group/private/providers:runfiles_group_policy_info",
     ],
 )

@@ -19,7 +19,10 @@ bzl_library(
 )
 
 bzl_library(
-    name = "runfiles_group_transform_info",
-    srcs = ["runfiles_group_transform_info.bzl"],
-    visibility = ["//:__subpackages__"],
+    name = "runfiles_group_policy_info",
+    srcs = ["runfiles_group_policy_info.bzl"],
+    visibility = [
+        "//runfiles_group:__pkg__",
+        "//runfiles_group/private:__subpackages__",
+    ],
 )

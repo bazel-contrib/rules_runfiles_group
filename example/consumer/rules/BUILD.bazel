@@ -16,3 +16,13 @@ bzl_library(
     visibility = ["//visibility:public"],
     deps = ["@rules_runfiles_group//runfiles_group:lib"],
 )
+
+bzl_library(
+    name = "policy_context_test",
+    srcs = ["policy_context_test.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@bazel_skylib//lib:unittest",
+        "@rules_runfiles_group//runfiles_group:providers",
+    ],
+)

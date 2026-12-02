@@ -255,14 +255,6 @@ and optionally merge down to a group limit before ordering.
             mandatory = True,
             doc = "List of *_binary targets to test.",
         ),
-        "check_disabled": attr.bool(
-            default = True,
-            doc = """\
-Deprecated and ignored. This used to analyze every binary a second time with the
-global @rules_runfiles_group//runfiles_group:enabled switch off, which nothing
-reads any more.
-""",
-        ),
         "expected_group_names": attr.string_list(
             doc = """\
 If set, the test verifies that the ordered group names (after optional merging and rank-based ordering)
