@@ -1,0 +1,12 @@
+"""The describer supplies a node for the visited rule's context."""
+
+# TODO(https://github.com/tamird/sty/blob/sty-action-v0.2.0/docs/type-interfaces.md#protocols):
+# Move describe's type onto its provider field when a comment can bind
+# its callback's target type and share its context type with the returned Node.
+
+load("//runfiles_group/private/lib:describe.bzli", "Node")
+
+# TODO(https://github.com/bazelbuild/bazel/issues/32207): Declare these field types on the provider.
+def RunfilesGroupDescriberInfo[C: ctx[object, object], D: Target = Target](
+    *, describe: Callable[[D, C], Node[C] | None],
+) -> record[{"describe": Callable[[D, C], Node[C] | None]}]: ...

@@ -1,0 +1,10 @@
+[[stub-packages]]
+manifest = "@rules_runfiles_group//:stubs.toml"
+
+# Match the strictness policy in ../sty.toml.
+[rules]
+strict = "error"
+
+[analysis]
+strict-generic-narrowing = true
+require-valid-suppressions = true

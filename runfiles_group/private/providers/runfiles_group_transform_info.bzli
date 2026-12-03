@@ -1,0 +1,19 @@
+"""A transform preserves every packager's handle type."""
+
+# TODO(https://github.com/tamird/sty/blob/sty-action-v0.2.0/docs/type-interfaces.md#protocols):
+# Move transform's type onto its provider field when a source comment
+# can declare a callback generic over each invocation's name and handle types.
+
+load("//runfiles_group/private/lib:resolved.bzli", "ResolvedGroups")
+
+class _Transform(Protocol):
+    # The callback is called positionally; its parameter name is unconstrained.
+    def __call__[N: Label | str, T](
+        self, __resolved: ResolvedGroups[N, T],
+    ) -> ResolvedGroups[N, T] | ResolvedGroups[Label | str, T]: ...
+
+# TODO(https://github.com/bazelbuild/bazel/issues/32207): Declare these field types on the provider.
+# TODO(https://github.com/bazelbuild/bazel/issues/31770): Annotate the dictionary returned by the provider initializer.
+def _make_runfilestransforminfo_init(*, transform: _Transform) -> dict[{"transform": _Transform}]: ...
+
+def RunfilesGroupTransformInfo(*, transform: _Transform) -> record[{"transform": _Transform}]: ...
