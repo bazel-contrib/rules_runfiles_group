@@ -36,12 +36,13 @@ def make_merge_from(attr = None, *, toolchain = None, fallback = "ignore", into 
             not describe its runfiles groups. "ignore" (the default) contributes
             nothing -- right for a ruleset's own dependency attributes, where such a
             target's DefaultInfo would claim its whole closure. "synthesize"
-            contributes one per-target group holding its DefaultInfo -- right for
-            `data`-like attributes holding arbitrary targets and files. A
-            module-level def (ctx, dep) -> RunfilesGroupInfo or None synthesizes
-            the group itself, for a ruleset that knows better than DefaultInfo
-            what such a dependency contributes at runtime -- the transitive
-            runtime jars of a foreign JVM rule, say. It is called on the merging
+            contributes a group named by the dependency Label and holding its
+            files and default runfiles. Use it for `data`-like attributes
+            holding arbitrary targets and files. A module-level function
+            (ctx, dep) -> RunfilesGroupInfo or None can synthesize the group
+            itself. Use a custom fallback when the ruleset knows which files
+            the dependency actually contributes at runtime, such as the
+            transitive runtime jars of a foreign JVM rule. It runs on the merging
             target, with the aspect's ctx, for every dependency without a
             describer, files included; build the entry with
             runfiles_groups.entry(), conventionally named dep.label. A toolchain

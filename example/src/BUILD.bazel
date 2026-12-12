@@ -1,8 +1,11 @@
 load("@bazel_skylib//rules:expand_template.bzl", "expand_template")
 load("@rules_runfiles_group//runfiles_group:lib.bzl", "runfiles_groups")
+load("@rules_runfiles_group//runfiles_group:policy.bzl", "grouping", "runfiles_group_bucket", "runfiles_group_policy")
 load("@rules_runfiles_group//runfiles_group:runfiles_group_analysis_test.bzl", "runfiles_group_analysis_test")
+load("//consumer/rules:data_policy_test.bzl", "data_policy_test", "report_output_test")
 load("//consumer/rules:dedup_mode_test.bzl", "dedup_mode_test")
 load("//consumer/rules:fake_package.bzl", "fake_package")
+load("//consumer/rules:policy_context_test.bzl", "policy_context_test")
 load("//producer/rules:asset_bundle.bzl", "asset_bundle")
 load("//producer/rules:plain_binary.bzl", "plain_binary")
 load("//producer/rules:shared_bundle.bzl", "shared_bundle")
@@ -104,8 +107,7 @@ starlark_binary(
 starlark_binary(
     name = "adder_without_interpreter",
     src = "adder.star",
-    # Signal to the packaging rules:
-    # Apply a transform to the runfiles grouping.
+    # Use the interpreter supplied by the base image.
     aspect_hints = [":skip_interpreter"],
     runfiles_grouping = "by_target",
     deps = [
@@ -475,10 +477,10 @@ runfiles_group_analysis_test(
 runfiles_group_analysis_test(
     name = "test_executable_last_merged",
     binaries = [":executable_last_demo"],
-    expected_executable_group = "@@//src:executable_last_demo+example#upper",
+    expected_executable_group = "merged#@@//src:executable_last_demo+example#upper",
     expected_group_names = [
         "zz#late",
-        "@@//src:executable_last_demo+example#upper",
+        "merged#@@//src:executable_last_demo+example#upper",
     ],
     max_groups = 2,
     overlapping_group_behavior = "error",
@@ -488,9 +490,9 @@ runfiles_group_analysis_test(
     name = "test_executable_not_last_merged",
     binaries = [":executable_last_demo"],
     executable_group_last = False,
-    expected_executable_group = "@@//src:executable_last_demo+zz#late",
+    expected_executable_group = "merged#@@//src:executable_last_demo+zz#late",
     expected_group_names = [
-        "@@//src:executable_last_demo+zz#late",
+        "merged#@@//src:executable_last_demo+zz#late",
         "example#upper",
     ],
     max_groups = 2,
@@ -564,9 +566,9 @@ runfiles_group_analysis_test(
     expected_group_names = [
         P + "interpreter",
         P + "std",
-        "@@//src:a.txt+@@//src:b.txt",
-        "@@//src:assets_ui+@@//src:assets_docs",
-        "@@//src:lib_a+@@//src:lib_b",
+        "merged#@@//src:a.txt+@@//src:b.txt",
+        "merged#@@//src:assets_ui+@@//src:assets_docs",
+        "merged#@@//src:lib_a+@@//src:lib_b",
         P + "entrypoint",
     ],
     group_name_prefix = P,
@@ -583,8 +585,8 @@ runfiles_group_analysis_test(
     expected_group_names = [
         P + "interpreter",
         P + "std",
-        "@@//src:a.txt+@@//src:b.txt+@@//src:assets_ui+@@//src:assets_docs",
-        "@@//src:lib_a+@@//src:lib_b",
+        "merged#@@//src:a.txt+@@//src:b.txt+@@//src:assets_ui+@@//src:assets_docs",
+        "merged#@@//src:lib_a+@@//src:lib_b",
         P + "entrypoint",
     ],
     group_name_prefix = P,
@@ -763,4 +765,157 @@ runfiles_group_analysis_test(
     name = "test_symlink_entries_compare_by_value",
     binaries = [":symlink_demo"],
     overlapping_group_behavior = "error",
+)
+
+policy_context_test(name = "policy_context_test")
+
+runfiles_group_bucket(
+    name = "assets_bucket",
+    include = [
+        "//src:assets_ui",
+        "//src:assets_docs",
+    ],
+    require_match = True,
+)
+
+runfiles_group_policy(
+    name = "protected_assets",
+    buckets = [
+        ":assets_bucket",
+        "@rules_runfiles_group//runfiles_group:match_all",
+    ],
+)
+
+runfiles_group_policy(
+    name = "repository_policy",
+    operations = [grouping.by_repo(include = ["//..."])],
+)
+
+fake_package(
+    name = "adder_protected_assets",
+    binary = ":adder",
+    max_groups = 3,
+    runfiles_group_policy = ":protected_assets",
+)
+
+fake_package(
+    name = "adder_by_repository",
+    binary = ":adder",
+    max_groups = 3,
+    runfiles_group_policy = ":repository_policy",
+)
+
+runfiles_group_bucket(
+    name = "imported_bucket",
+    include = ["//src:adder"],
+    deps = ["@policy_context//:bucket"],
+)
+
+genrule(
+    name = "generate_data",
+    outs = ["data_generated.txt"],
+    cmd = "echo generated > $@",
+)
+
+filegroup(
+    name = "data_bundle",
+    srcs = [
+        "assets/README.md",
+        "assets/messages.properties",
+    ],
+)
+
+starlark_binary(
+    name = "data_binary",
+    src = "adder.star",
+    data = [
+        "a.txt",
+        "b.txt",
+        "data_generated.txt",
+        ":assets_ui",
+        ":data_bundle",
+        "@policy_context//:external.txt",
+    ],
+    runfiles_grouping = "by_target",
+)
+
+runfiles_group_bucket(
+    name = "one_file",
+    include = ["//src:a.txt"],
+)
+
+runfiles_group_bucket(
+    name = "package_data",
+    include = ["//src:*"],
+    exclude = [
+        "//src:a.txt",
+        "//src:b.txt",
+    ],
+)
+
+runfiles_group_policy(
+    name = "data_policy",
+    buckets = [
+        ":one_file",
+        ":package_data",
+        "@rules_runfiles_group//runfiles_group:match_all",
+    ],
+    operations = [grouping.by_repo([
+        "//src/...",
+        "@policy_context//...",
+    ])],
+)
+
+data_policy_test(
+    name = "test_data_policy",
+    binary = ":data_binary",
+    policy = ":data_policy",
+)
+
+# Both strings are valid producer names, even though the analysis test and
+# the example packager also use them for their own outputs.
+starlark_library(
+    name = "literal_prefix",
+    srcs = ["hasher.star"],
+    runfiles_group = "merged#x",
+    runfiles_weight = 2,
+)
+
+starlark_library(
+    name = "report_name",
+    srcs = ["adder.star"],
+    runfiles_group = "runfiles_groups",
+    runfiles_weight = 1,
+)
+
+starlark_binary(
+    name = "literal_names",
+    src = "empty.star",
+    runfiles_grouping = "by_target",
+    deps = [
+        ":literal_prefix",
+        ":report_name",
+    ],
+)
+
+runfiles_group_analysis_test(
+    name = "test_literal_merge_prefix",
+    binaries = [":literal_names"],
+    expected_group_names = [
+        P + "interpreter",
+        P + "std",
+        "runfiles_groups+merged#x",
+        P + "entrypoint",
+    ],
+    max_groups = 4,
+)
+
+fake_package(
+    name = "literal_names_pkg",
+    binary = ":literal_names",
+)
+
+report_output_test(
+    name = "test_report_output",
+    package = ":literal_names_pkg",
 )

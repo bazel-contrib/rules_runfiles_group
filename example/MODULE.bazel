@@ -81,3 +81,9 @@ go_sdk.from_file(go_mod = "//:go.mod")
 go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
 go_deps.from_file(go_mod = "//:go.mod")
 use_repo(go_deps, "net_starlark_go")
+
+bazel_dep(name = "policy_context", version = "", dev_dependency = True)
+local_path_override(
+    module_name = "policy_context",
+    path = "policy_context",
+)

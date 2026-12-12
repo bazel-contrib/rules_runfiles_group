@@ -54,15 +54,22 @@ _RUNFILES_COMPONENTS = [
     ("root_symlinks", _get_root_symlinks),
 ]
 
-def _join_group_names(lighter_name, _lighter_weight, heavier_name, _heavier_weight):
-    return runfiles_groups.name_str(lighter_name) + "+" + runfiles_groups.name_str(heavier_name)
+def _legal_join_name(name):
+    return "merged#" + name if name.startswith("@") or name.startswith("/") else name
 
 def _make_join_group_names(prefix):
+    # Only undo prefixes added by this merge pass. Producers can legitimately
+    # supply a name starting with "merged#".
+    unprefixed = {}
+
     def _join(lighter_name, _lighter_weight, heavier_name, _heavier_weight):
-        stripped = runfiles_groups.name_str(heavier_name)
-        if stripped.startswith(prefix):
-            stripped = stripped[len(prefix):]
-        return runfiles_groups.name_str(lighter_name) + "+" + stripped
+        lighter = unprefixed.pop(lighter_name, runfiles_groups.name_str(lighter_name))
+        heavier = unprefixed.pop(heavier_name, runfiles_groups.name_str(heavier_name))
+        joined = lighter + "+" + heavier.removeprefix(prefix)
+        legal = _legal_join_name(joined)
+        if legal != joined:
+            unprefixed[legal] = joined
+        return legal
 
     return _join
 
@@ -158,14 +165,13 @@ def _test_one(ctx, binary_attr):
 
     # Apply the optional group limit and check the resulting names and count.
     if ctx.attr.max_groups >= 0:
-        join_fn = _make_join_group_names(ctx.attr.group_name_prefix) if ctx.attr.group_name_prefix else _join_group_names
         resolved = runfiles_groups.finalize(
             ctx,
             info,
             runfiles_groups.IDENTITY_OPS,
             aspect_hints = [],
             max_groups = ctx.attr.max_groups,
-            merged_group_name = join_fn,
+            merged_group_name = _make_join_group_names(ctx.attr.group_name_prefix),
             executable_group_last = ctx.attr.executable_group_last,
         )
         if ctx.attr.expected_group_count >= 0:
@@ -254,14 +260,6 @@ and optionally merge down to a group limit before ordering.
             aspects = [runfiles_groups_identity_aspect],
             mandatory = True,
             doc = "List of *_binary targets to test.",
-        ),
-        "check_disabled": attr.bool(
-            default = True,
-            doc = """\
-Deprecated and ignored. This used to analyze every binary a second time with the
-global @rules_runfiles_group//runfiles_group:enabled switch off, which nothing
-reads any more.
-""",
         ),
         "expected_group_names": attr.string_list(
             doc = """\

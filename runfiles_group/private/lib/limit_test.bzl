@@ -3,7 +3,7 @@
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
 load(":entry.bzl", "make_entry")
 load(":limit.bzl", "limit")
-load(":names.bzl", "described_name", "name_str")
+load(":names.bzl", "described_name")
 load(":packager.bzl", "IDENTITY_OPS")
 load(":partial.bzl", "make_partial")
 load(":resolved.bzl", "resolved_groups")
@@ -40,25 +40,27 @@ def _valid_impl(ctx):
 
 _valid_test = unittest.make(_valid_impl)
 
-def _collision_names(consume_label):
-    label = Label(":same_name")
-    return (label, name_str(label)) if consume_label else (name_str(label), label)
+def _existing_label(_lighter, _lw, _heavier, _hw):
+    return Label(":same_name")
+
+def _existing_string(_lighter, _lw, _heavier, _hw):
+    return "same_name"
 
 def _invalid_impl(ctx):
-    consumed, surviving = _collision_names(ctx.attr.consume_label)
+    surviving = Label(":same_name") if ctx.attr.consume_label else "same_name"
     resolved = resolved_groups([
-        _partial(consumed, 1),
+        _partial(Label(":first"), 1),
         _partial("other", 2),
         _partial(surviving, 3, do_not_merge = True),
     ])
-    limit(ctx, IDENTITY_OPS, resolved, max_groups = 2, merged_group_name = _lighter)
+    limit(ctx, IDENTITY_OPS, resolved, max_groups = 2, merged_group_name = _existing_label if ctx.attr.consume_label else _existing_string)
     return []
 
 _invalid = rule(implementation = _invalid_impl, attrs = {"consume_label": attr.bool()})
 
 def _invalid_test_impl(ctx):
     env = analysistest.begin(ctx)
-    _, surviving = _collision_names(ctx.attr.consume_label)
+    surviving = Label(":same_name") if ctx.attr.consume_label else "same_name"
     asserts.expect_failure(env, "which is an existing group ({})".format(described_name(surviving)))
     return analysistest.end(env)
 

@@ -77,7 +77,7 @@ def make_entry(*, name, content, kind = "", rank = RANK_EXECUTABLE, do_not_merge
         kind: One of runfiles_groups.KINDS. A stable selector for packagers,
             unaffected by renaming. Does not influence ordering or merging. Default "".
         rank: Partial ordering key. Lower rank = earlier layer. Default 0.
-        do_not_merge: If True, packagers must not merge this group. Default False.
+        do_not_merge: If True, skip this group during automatic merging. An explicit single-group bucket can still combine it. Default False.
         weight: Merge priority hint (int >= 0 or None). Lighter groups merge
             first. Default None.
         merge_affinity: Merge grouping hint. Groups that share an affinity are
