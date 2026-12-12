@@ -87,6 +87,7 @@ def synthesized_entry(ctx, target):
     when the target's rule has no describer, so the partial is materialized once and
     shared by every parent that merges it in with fallback = "synthesize". A file
     target never gets an aspect, so for one the parent builds it instead.
+    Keep the direct label even for generated files and opaque filegroups.
 
     Args:
         ctx: The aspect context.

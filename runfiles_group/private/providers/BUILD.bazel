@@ -4,22 +4,44 @@ bzl_library(
     name = "runfiles_group_info",
     srcs = ["runfiles_group_info.bzl"],
     visibility = ["//:__subpackages__"],
+    deps = [
+        "//runfiles_group/private/lib:names",
+    ],
 )
 
 bzl_library(
     name = "runfiles_group_partial_info",
     srcs = ["runfiles_group_partial_info.bzl"],
     visibility = ["//:__subpackages__"],
+    deps = [
+        "//runfiles_group/private/lib:names",
+    ],
 )
 
 bzl_library(
     name = "runfiles_group_describer_info",
     srcs = ["runfiles_group_describer_info.bzl"],
     visibility = ["//:__subpackages__"],
+    deps = [
+    ],
 )
 
 bzl_library(
-    name = "runfiles_group_transform_info",
-    srcs = ["runfiles_group_transform_info.bzl"],
-    visibility = ["//:__subpackages__"],
+    name = "runfiles_group_policy_info",
+    srcs = ["runfiles_group_policy_info.bzl"],
+    visibility = [
+        "//runfiles_group:__pkg__",
+        "//runfiles_group/private:__subpackages__",
+    ],
+    deps = [
+    ],
+)
+
+bzl_library(
+    name = "runfiles_group_bucket_info",
+    srcs = ["runfiles_group_bucket_info.bzl"],
+    visibility = [
+        "//runfiles_group:__pkg__",
+        "//runfiles_group/private:__subpackages__",
+    ],
 )

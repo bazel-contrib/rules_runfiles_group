@@ -26,7 +26,19 @@ def _fake_package_impl(ctx):
         binary[RunfilesGroupIdentityInfo],
         runfiles_groups.IDENTITY_OPS,
         aspect_hints = hints,
+        policy = runfiles_groups.policy_from_ctx(ctx),
+        max_groups = ctx.attr.max_groups if ctx.attr.max_groups >= 0 else None,
     )
+
+    if ctx.attr.max_groups >= 0 and resolved.group_count > ctx.attr.max_groups:
+        # This package format has no hard limit. Keep the protected outputs
+        # and expose the constraints in the grouping report.
+        # buildifier: disable=print
+        print("{}: requested at most {} groups, kept {}. See the runfiles_groups report.".format(
+            ctx.label,
+            ctx.attr.max_groups,
+            resolved.group_count,
+        ))
 
     # Write the manifest from an Args object rather than a string built during
     # analysis: json.encode(...) over every path materialized an O(all files)
@@ -64,6 +76,14 @@ def _fake_package_impl(ctx):
     for group in resolved.groups:
         output_groups[runfiles_groups.name_str(group.name)] = runfiles_groups.files(group.handle)
 
+    report = ctx.actions.declare_file(ctx.label.name + ".groups.json")
+    ctx.actions.write(report, json.encode_indent(runfiles_groups.policy_report(resolved)))
+
+    # A producer may already use the report's output group name.
+    output_groups["runfiles_groups"] = depset(
+        [report],
+        transitive = [output_groups["runfiles_groups"]] if "runfiles_groups" in output_groups else [],
+    )
     return [
         DefaultInfo(files = depset([manifest])),
         OutputGroupInfo(**output_groups),
@@ -71,11 +91,12 @@ def _fake_package_impl(ctx):
 
 fake_package = rule(
     implementation = _fake_package_impl,
-    attrs = {
+    attrs = dict(runfiles_groups.POLICY_ATTRS, **{
+        "max_groups": attr.int(default = -1, doc = "Soft group limit. Negative values leave groups unlimited."),
         "binary": attr.label(
             mandatory = True,
             aspects = [_fake_package_aspect, runfiles_groups_identity_aspect],
             doc = "A binary target. Its runfiles groups are used when it describes them.",
         ),
-    },
+    }),
 )
