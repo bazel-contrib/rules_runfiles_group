@@ -11,7 +11,14 @@ The provider is deliberately not part of the constructor API: runfiles_groups
 builds every partial, so every one in circulation has been validated.
 """
 
-RunfilesGroupPartialInfo = provider(
+load("//runfiles_group/private/lib:names.bzl", "check_name")
+
+def _init(**fields):
+    check_name("RunfilesGroupPartialInfo", fields.get("name"))
+    return fields
+
+RunfilesGroupPartialInfo, _raw = provider(
+    init = _init,
     doc = "One target's materialized contribution to a runfiles group, plus the group's metadata.",
     fields = {
         "name": "Label or str: the group this partial belongs to. See RunfilesGroupInfo.name.",
@@ -35,7 +42,7 @@ depset element: no lists or dicts.
 """,
         "kind": "str: one of KINDS. See RunfilesGroupInfo.kind.",
         "rank": "int: partial ordering key. Lower rank = earlier = more cacheable.",
-        "do_not_merge": "bool: if True, finalize() must not merge this group with another.",
+        "do_not_merge": "bool: if True, skip this group during automatic merging.",
         "weight": "int >= 0 or None: merge priority hint. Lighter groups merge first.",
         "merge_affinity": "str: merge grouping hint. \"\" means no affinity.",
     },

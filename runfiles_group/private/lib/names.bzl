@@ -5,11 +5,8 @@ load("//runfiles_group/private/lib:constants.bzl", "LABEL_TYPE", "STRING_TYPE")
 def name_str(value):
     """Canonical string form of a group name, for display and artifact naming.
 
-    Not injective by construction: nothing stops a producer from naming one group
-    with `Label("//p:t")` and another with the string `"@@//p:t"`. Anything that
-    *keys* on the result must therefore reject a collision rather than let one
-    group quietly overwrite another -- see runfiles_groups.index_by_name_str and
-    finalize()'s max_groups merging.
+    Named strings cannot begin with @ or /, so they cannot collide with a Label's
+    canonical spelling.
 
     Args:
         value: A group name (a Label or a string), or an entry or partial.
@@ -31,12 +28,14 @@ def name_str(value):
     return name
 
 def check_name(where, name):
-    """Fails unless name is a Label or a non-empty string.
+    """Accept a Label or a non-empty string without a leading @ or /.
 
     Args:
         where: Call-site description for error messages.
         name: The group name to check.
     """
+    if type(name) == STRING_TYPE and (name.startswith("@") or name.startswith("/")):
+        fail("{}: named groups must not start with @ or /: {}".format(where, repr(name)))
     kind = type(name)
     if kind == LABEL_TYPE:
         return
@@ -80,9 +79,8 @@ def group_names(resolved):
 def index_by_name_str(resolved):
     """Indexes a resolved group set by canonical name string.
 
-    Useful for a packager whose user-facing configuration names groups as strings:
-    a user writes "@@//src:lib_a" (the canonical form of a per-target group's Label)
-    or "my_rules#interpreter", and this resolves either against the actual groups.
+    Use this for output keys and manifests. For user-supplied patterns, apply
+    a grouping policy so labels resolve in the declaring BUILD file.
 
     Args:
         resolved: A resolved group set, from runfiles_groups.finalize().
@@ -90,20 +88,4 @@ def index_by_name_str(resolved):
     Returns:
         dict[str, RunfilesGroupPartialInfo].
     """
-    by_str = {}
-    for name, entry in resolved.by_name.items():
-        as_str = name_str(name)
-
-        # A Label and the string form of that same label are two distinct groups
-        # that render identically. Returning a dict quietly missing one of them is
-        # how a packager loses a group's files.
-        if as_str in by_str:
-            fail(("runfiles_groups.index_by_name_str: groups {} and {} both render as '{}'. Name one of " +
-                  "them differently -- a string that spells out a Label's canonical form is a " +
-                  "different group from the Label itself.").format(
-                described_name(by_str[as_str].name),
-                described_name(name),
-                as_str,
-            ))
-        by_str[as_str] = entry
-    return by_str
+    return {name_str(name): entry for name, entry in resolved.by_name.items()}

@@ -12,6 +12,12 @@ An instance is short-lived: the packager's aspect hands it to the packager's
 circulation has been validated.
 """
 
+load("//runfiles_group/private/lib:names.bzl", "check_name")
+
+def _init(**fields):
+    check_name("RunfilesGroupInfo", fields.get("name"))
+    return fields
+
 # Closed set of group kinds. "" means unspecified.
 #
 # `kind` is the protocol's stable, machine-readable selector. A group name is either
@@ -39,14 +45,16 @@ DEFAULT_METADATA = struct(
     merge_affinity = "",
 )
 
-RunfilesGroupInfo = provider(
+RunfilesGroupInfo, _raw = provider(
+    init = _init,
     doc = "Runfiles a target adds to one group: a name, the contents, and ordering/merge metadata.",
     fields = {
         "name": """\
 Label or str: the identity of the group this adds to. A Label means a per-target
 group -- "the runfiles this one target contributes" -- and needs no prefix, because
 a Label is globally unique. A string means a named group that several targets may
-contribute to; prefix those with something unique to your ruleset.
+contribute to; prefix those with something unique to your ruleset. Named strings
+must not start with @ or /.
 runfiles_groups.name_str() renders either form as a string.
 """,
         "content": """\
@@ -56,7 +64,7 @@ general form that can represent empty files, runfiles symlinks, root symlinks, a
 """,
         "kind": "str: one of KINDS. A stable selector for packagers. \"\" means unspecified.",
         "rank": "int: partial ordering key. Lower rank = earlier = more cacheable. Default 0.",
-        "do_not_merge": "bool: if True, packagers must not merge this group. Default False.",
+        "do_not_merge": "bool: if True, skip this group during automatic merging. An explicit single-group bucket can still combine it. Default False.",
         "weight": "int >= 0 or None: merge priority hint. Lighter groups merge first.",
         "merge_affinity": "str: merge grouping hint. \"\" means no affinity.",
     },

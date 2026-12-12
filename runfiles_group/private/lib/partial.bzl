@@ -43,7 +43,7 @@ def check_overrides(where, overrides):
 def derive(partial, **overrides):
     """Copies a partial, changing only the name/metadata fields passed.
 
-    For RunfilesGroupTransformInfo transforms and regroup functions' callers. The
+    For grouping policies and regroup functions' callers. The
     handle, the contributor and the pieces cannot change: they belong to the
     packager and to the aspect.
 

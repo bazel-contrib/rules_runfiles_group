@@ -1,0 +1,23 @@
+load("@rgi//runfiles_group:policy.bzl", "grouping", "runfiles_group_bucket", "runfiles_group_policy")
+
+# None of the selected targets need to exist. @bar exists only in this module's
+# mapping; //foo belongs to this module, not the caller or rules_runfiles_group.
+runfiles_group_policy(
+    name = "policy",
+    operations = [grouping.keep(include = [
+        "//foo:__subpackages__",
+        "@bar//...",
+        "//:local",
+    ])],
+    visibility = ["//visibility:public"],
+)
+
+runfiles_group_bucket(
+    name = "bucket",
+    include = [
+        "//foo:__subpackages__",
+        "@bar//...",
+    ],
+    exclude = ["//foo/generated/..."],
+    visibility = ["//visibility:public"],
+)

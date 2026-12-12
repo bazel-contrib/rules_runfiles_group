@@ -1,0 +1,397 @@
+"""Selector, policy, configuration and budget regression tests."""
+
+load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
+load("//runfiles_group:policy.bzl", "grouping", "runfiles_group_bucket", "runfiles_group_policy")
+load("//runfiles_group:providers.bzl", "RunfilesGroupBucketInfo", "RunfilesGroupPolicyInfo")
+load(":entry.bzl", "make_entry")
+load(":finalize.bzl", "finalize")
+load(":limit.bzl", "limit")
+load(":packager.bzl", "packager_ops")
+load(":partial.bzl", "make_partial")
+load(":policy.bzl", "apply_policy", "policy_report")
+load(":policy_attrs.bzl", "POLICY_ATTRS", "policy_from_ctx")
+load(":resolved.bzl", "resolved_groups")
+load(":selector.bzl", "compile_selector", "index_selector", "matches")
+
+def _bucket(*, name, include, exclude = [], max_groups = None):
+    # Low-level instruction fixture; public policies use bucket target labels.
+    return dict(kind = "bucket", name = name, include = include, exclude = exclude, max_groups = max_groups)
+
+def _compile(op):
+    return grouping.compile(op, resolve_label = Label)
+
+def _partial(name, weight = 1, rank = 0, do_not_merge = False, affinity = ""):
+    entry = make_entry(name = name, content = depset(), weight = weight, rank = rank, do_not_merge = do_not_merge, merge_affinity = affinity)
+    return make_partial(entry, contributor = name if type(name) == "Label" else Label("//pieces:" + name), handle = (name,))
+
+def _merge(_ctx, _name, partials):
+    # Flatten leaf handles. Tests assert exact preservation of distinct pieces.
+    return tuple([piece for partial in partials for piece in partial.handle])
+
+def _materialize(_ctx, entry):
+    return (entry.name,)
+
+_OPS = packager_ops(materialize = _materialize, merge = _merge)
+
+def _selector_impl(ctx):
+    env = unittest.begin(ctx)
+    for pattern, label, expected in [
+        ("//foo/...", "//foo:a", True),
+        ("//foo/...", "//foo/bar:a", True),
+        ("//foo/...", "//foobar:a", False),
+        ("//foo:*", "//foo/bar:a", False),
+        ("//foo:__pkg__", "//foo:a", True),
+        ("//foo:__pkg__", "//foo/bar:a", False),
+        ("//foo:__subpackages__", "//foo/bar:a", True),
+        ("//foo:__subpackages__", "//foobar:a", False),
+        ("//foo", "//foo:foo", True),
+        ("@bazel_skylib//...", "@bazel_skylib//lib:sets", True),
+        ("@bazel_skylib//...", "//lib:sets", False),
+        (":local", "//runfiles_group/private/lib:local", False),
+    ]:
+        selector = compile_selector([pattern], resolve_label = Label)
+        asserts.equals(env, expected, matches(index_selector(selector), Label(label)))
+        asserts.false(env, matches(index_selector(selector), label))
+    for pattern, name, expected in [
+        ("ml*", "ml", True),
+        ("ml*", "small", False),
+        ("*foo*bar*", "xfooybarz", True),
+        ("foo*foo", "foo", False),
+        ("*", "any", True),
+        ("ml", "ml2", False),
+        ("a**b", "ab", True),
+        ("a*b", "ac", False),
+        (":local", ":local", True),
+        ("assets (shared)", "assets", False),
+        ("assets (shared)", "assets (shared)", True),
+    ]:
+        selector = compile_selector([pattern], resolve_label = Label)
+        asserts.equals(env, expected, matches(index_selector(selector), name))
+        asserts.false(env, matches(index_selector(selector), Label("//foo:ml")))
+    selector = compile_selector(["//foo/...", "ml*", "//foo:a"], ["//foo/generated/...", "ml-debug"], Label)
+    for name in [Label("//foo:a"), "ml-runtime"]:
+        asserts.true(env, matches(index_selector(selector), name))
+    for name in [Label("//foo/generated:x"), "ml-debug", "other"]:
+        asserts.false(env, matches(index_selector(selector), name))
+    asserts.false(env, matches(index_selector(compile_selector([], resolve_label = Label)), "anything"))
+    asserts.false(env, matches(index_selector(compile_selector(["*"], resolve_label = Label)), Label("//foo:a")))
+
+    # Exercise a large allow list with exact labels and distribution names.
+    labels = ["//vendor:lib_{}".format(i) for i in range(2000)]
+    distributions = ["pypi/pkg_{}".format(i) for i in range(2000)]
+    indexed = index_selector(compile_selector(labels + distributions, ["pypi/pkg_1*"], Label))
+    asserts.equals(env, 2000, len([label for label in labels if matches(indexed, Label(label))]))
+    asserts.equals(env, 889, len([name for name in distributions if matches(indexed, name)]))
+    return unittest.end(env)
+
+_selector_test = unittest.make(_selector_impl)
+
+def _policy(operations):
+    return RunfilesGroupPolicyInfo(operations = [_compile(op) for op in operations], owner = Label(":test_policy"))
+
+def _policies_impl(ctx):
+    env = unittest.begin(ctx)
+    a, b, c, d = [Label("//foo:" + n) for n in ["a", "b", "c", "d"]]
+    original = resolved_groups([_partial(a, 10), _partial(b, 20), _partial(c, 1), _partial(d, 2)], executable_group = d)
+    policy = _policy([
+        _bucket(name = "stable", include = ["//foo:a", "//foo:b", "//foo:a"]),
+        grouping.override(["//foo:c"], weight = 3),
+        grouping.override(["//foo:c"], weight = 4),
+    ])
+    grouped = apply_policy(ctx, _OPS, original, policy)
+    asserts.equals(env, 3, grouped.group_count)
+    asserts.equals(env, 4, grouped.by_name[c].weight)
+    bucket = [g for g in grouped.groups if g.name in grouped.protected][0]
+    asserts.equals(env, [a, b], sorted(bucket.handle))
+    asserts.equals(env, "string", type(bucket.name))
+    limited = limit(ctx, _OPS, grouped, max_groups = 1)
+    asserts.equals(env, 2, limited.group_count)
+    asserts.equals(env, bucket, limited.by_name[bucket.name])
+    asserts.true(env, limited.budgets[-1].unmet)
+    asserts.equals(env, [a, b, c, d], sorted([piece for g in limited.groups for piece in g.handle]))
+    again = limit(ctx, _OPS, limited, max_groups = 0)
+    asserts.equals(env, 2, again.group_count)
+    asserts.equals(env, 4, len([member for g in policy_report(again)["groups"] for member in g["members"]]))
+
+    # Explicit selection overrides repository grouping, and selectors do not see
+    # new bucket names during the same policy application.
+    repo = apply_policy(ctx, _OPS, original, _policy([
+        grouping.keep(["//foo:a"]),
+        grouping.by_repo(["//..."], preserve_affinity = False),
+        grouping.override(["policy#*"], weight = 999),
+    ]))
+    asserts.equals(env, 2, repo.group_count)
+    asserts.equals(env, 10, repo.by_name[a].weight)
+    asserts.true(env, all([g.weight != 999 for g in repo.groups]))
+
+    # An explicit count uses weights, leaving the largest input on its own.
+    weighted = apply_policy(ctx, _OPS, original, _policy([
+        _bucket(name = "weighted", include = ["//..."], max_groups = 2),
+    ]))
+    asserts.equals(env, 2, weighted.group_count)
+    asserts.equals(env, [a, c, d], sorted(weighted.by_name[weighted.executable_group].handle))
+    asserts.true(env, (b,) in weighted.members.values())
+    asserts.equals(env, [b, c, d], sorted(repo.trace[1].matches))
+
+    constraints = resolved_groups([_partial(a, rank = -1), _partial(b), _partial(c, do_not_merge = True)])
+    result = apply_policy(ctx, _OPS, constraints, _policy([_bucket(name = "all", include = ["//..."])]))
+    asserts.equals(env, 1, result.group_count)
+    asserts.equals(env, [a, b, c], sorted(result.groups[0].handle))
+    asserts.equals(env, 3, result.groups[0].weight)
+    result = apply_policy(ctx, _OPS, constraints, _policy([_bucket(name = "weighted", include = ["//..."], max_groups = 1)]))
+    asserts.equals(env, 3, result.group_count)
+    asserts.true(env, result.budgets[-1].unmet)
+    result = apply_policy(ctx, _OPS, constraints, _policy([
+        grouping.override(["//..."], rank = 0, do_not_merge = False),
+        _bucket(name = "all", include = ["//..."], max_groups = 1),
+    ]))
+    asserts.equals(env, 1, result.group_count)
+    result = apply_policy(ctx, _OPS, original, _policy([grouping.exclude(["//foo:a"])]))
+    asserts.equals(env, [b, c, d], sorted(result.by_name))
+    asserts.equals(env, original, apply_policy(ctx, _OPS, original, _policy([])))
+
+    # A later packaging policy cannot absorb hint-protected outputs.
+    kept = apply_policy(ctx, _OPS, original, _policy([grouping.keep(["//foo:a"])]))
+    for op in [_bucket(name = "match_all", include = ["//..."]), grouping.by_repo(["//..."])]:
+        result = apply_policy(ctx, _OPS, kept, _policy([op]))
+        asserts.equals(env, 2, result.group_count)
+        asserts.equals(env, kept.protected[a], result.protected[a])
+        asserts.equals(env, [b, c, d], sorted(result.trace[-1].matches))
+        asserts.equals(env, [b, c, d], sorted(result.by_name[result.executable_group].handle))
+    named = resolved_groups([_partial("foo"), _partial("bar")])
+    first = apply_policy(ctx, _OPS, named, _policy([_bucket(name = "first", include = ["foo"])]))
+    second = apply_policy(ctx, _OPS, first, _policy([_bucket(name = "second", include = ["*"])]))
+    asserts.equals(env, 2, second.group_count)
+    asserts.equals(env, ("bar",), second.trace[-1].matches)
+    result = apply_policy(ctx, _OPS, named, _policy([grouping.by_repo(["*"])]))
+    asserts.equals(env, (), result.trace[0].matches)
+
+    affinities = resolved_groups([_partial(a, affinity = "one"), _partial(b, affinity = "two")])
+    for preserve, count in [(True, 2), (False, 1)]:
+        result = apply_policy(ctx, _OPS, affinities, _policy([grouping.by_repo(["//..."], preserve_affinity = preserve)]))
+        asserts.equals(env, count, result.group_count)
+    return unittest.end(env)
+
+_policies_test = unittest.make(_policies_impl)
+
+def _record_merge(ctx, name, partials):
+    ctx.calls.append(name)
+    return _merge(ctx, name, partials)
+
+def _callback(_resolved, data):
+    return data
+
+def _planning_impl(ctx):
+    env = unittest.begin(ctx)
+    calls = []
+    recording_ctx = struct(runfiles = ctx.runfiles, calls = calls)
+    ops = packager_ops(materialize = _materialize, merge = _record_merge)
+    a, b, c = [Label("//foo:" + n) for n in ["a", "b", "c"]]
+
+    # Fold a same-name collision, then bucket and limit without intermediate merges.
+    # The callback uses explicit compiled data and must still result in one call.
+    d = Label("//foo:d")
+    extra = make_partial(_partial(a), contributor = d, handle = (d,))
+    parts = [_partial(a), extra, _partial(b), _partial(c)]
+    info = struct(owned = depset(parts), shared = depset(), fallback = None, executable_group = c)
+    policy = RunfilesGroupPolicyInfo(
+        callback = _callback,
+        data = [_compile(_bucket(name = "all", include = ["//..."]))],
+        owner = Label(":callback"),
+    )
+    result = finalize(recording_ctx, info, ops, aspect_hints = [], policy = policy, max_groups = 0)
+    asserts.equals(env, 1, len(calls))
+    asserts.equals(env, result.groups[0].name, calls[0])
+    asserts.equals(env, [a, b, c, d], sorted(result.groups[0].handle))
+    asserts.equals(env, result.groups[0].name, result.executable_group)
+    asserts.true(env, result.budgets[-1].unmet)
+    return unittest.end(env)
+
+_planning_test = unittest.make(_planning_impl)
+
+def _invalid_impl(ctx):
+    if ctx.attr.case in ["name_at", "name_slash"]:
+        _partial("@bad" if ctx.attr.case == "name_at" else "/bad")
+    elif ctx.attr.case == "named_repo":
+        apply_policy(ctx, _OPS, resolved_groups([_partial("foo")]), _policy([grouping.by_repo(["foo"], require_match = True)]))
+    elif ctx.attr.pattern:
+        compile_selector([ctx.attr.pattern], resolve_label = Label)
+    else:
+        group = _partial(Label("//foo:a"))
+        original = resolved_groups([group], executable_group = group.name)
+        operations = {
+            "overlap": [grouping.keep(["//..."]), _bucket(name = "all", include = ["//..."])],
+            "exclude": [grouping.exclude(["//..."])],
+            "unmatched": [grouping.keep(["//absent/..."], require_match = True)],
+        }[ctx.attr.case]
+        apply_policy(ctx, _OPS, original, _policy(operations))
+    return []
+
+_invalid = rule(implementation = _invalid_impl, attrs = {"pattern": attr.string(), "case": attr.string()})
+
+def _failure_impl(ctx):
+    env = analysistest.begin(ctx)
+    asserts.expect_failure(env, ctx.attr.message)
+    return analysistest.end(env)
+
+_failure_test = analysistest.make(_failure_impl, expect_failure = True, attrs = {"message": attr.string()})
+
+_PolicyTestInfo = provider(doc = "The selected policy and final groups for analysis assertions.", fields = ["resolved", "policy"])
+
+def _configured_impl(ctx):
+    groups = [_partial(Label("//foo:a")), _partial(Label("//foo:b"))]
+    info = struct(owned = depset(groups), shared = depset(), fallback = None, executable_group = None)
+    selected = policy_from_ctx(ctx)
+    return [_PolicyTestInfo(resolved = finalize(ctx, info, _OPS, aspect_hints = ctx.attr.hints, policy = selected, max_groups = 1), policy = selected.label)]
+
+_configured = rule(implementation = _configured_impl, attrs = dict(POLICY_ATTRS, hints = attr.label_list()))
+
+def _configured_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    result = analysistest.target_under_test(env)[_PolicyTestInfo].resolved
+    asserts.equals(env, ctx.attr.count, result.group_count)
+    if ctx.attr.check_bucket:
+        asserts.equals(env, 1, len(result.protected))
+        asserts.equals(env, [(Label("//foo:a"),)], [result.members[name] for name in result.protected])
+        asserts.true(env, Label("//foo:b") in result.by_name)
+    if ctx.attr.weight >= 0:
+        asserts.equals(env, ctx.attr.weight, result.by_name[Label("//foo:a")].weight)
+    return analysistest.end(env)
+
+_configured_attrs = {"count": attr.int(), "weight": attr.int(default = -1), "check_bucket": attr.bool()}
+_configured_test = analysistest.make(_configured_test_impl, attrs = _configured_attrs)
+_flag_test = analysistest.make(_configured_test_impl, config_settings = {str(Label("//runfiles_group:default_policy")): str(Label("//runfiles_group/private/lib:policy_tests_keep"))}, attrs = _configured_attrs)
+
+_select_test = analysistest.make(_configured_test_impl, config_settings = {"//command_line_option:compilation_mode": "opt"}, attrs = _configured_attrs)
+
+def _bucket_dependencies_impl(ctx):
+    env = unittest.begin(ctx)
+    bucket = ctx.attr.bucket[RunfilesGroupBucketInfo]
+    asserts.equals(env, "depset", type(bucket.include))
+    asserts.equals(env, "depset", type(bucket.exclude))
+    asserts.equals(env, 2, len(bucket.include.to_list()))
+    asserts.equals(env, 1, len(bucket.exclude.to_list()))
+    asserts.equals(env, 2, bucket.max_groups)
+    selector = dict(include = bucket.include.to_list(), exclude = bucket.exclude.to_list())
+    asserts.true(env, matches(index_selector(selector), Label("//foo:a")))
+    asserts.false(env, matches(index_selector(selector), Label("//foo:b")))
+    return unittest.end(env)
+
+_bucket_dependencies_test = unittest.make(_bucket_dependencies_impl, attrs = {"bucket": attr.label(providers = [RunfilesGroupBucketInfo])})
+
+def _match_all_impl(ctx):
+    env = unittest.begin(ctx)
+    app = Label("//foo:a")
+    local = Label("//other:main")
+    external = Label("@bazel_skylib//lib:sets")
+    original = resolved_groups([
+        _partial(app),
+        _partial(local),
+        _partial(external, rank = -1, do_not_merge = True),
+        _partial("runtime"),
+        _partial("kept"),
+        _partial("removed"),
+        _partial("hint"),
+    ], executable_group = local)
+    incoming = apply_policy(ctx, _OPS, original, _policy([grouping.keep(["hint"])]))
+    result = apply_policy(ctx, _OPS, incoming, ctx.attr.policy[RunfilesGroupPolicyInfo])
+    rest = result.executable_group
+    asserts.equals(env, 4, result.group_count)
+    asserts.equals(env, 4, len(result.protected))
+    asserts.equals(env, {local: True, external: True, "runtime": True}, {n: True for n in result.members[rest]})
+    asserts.equals(env, {n: True for n in result.members[rest]}, {n: True for n in result.trace[-1].matches})
+    asserts.false(env, "removed" in result.by_name)
+    asserts.true(env, "kept" in result.by_name)
+    asserts.true(env, "hint" in result.by_name)
+
+    # Repository grouping wins over the catch-all even for external labels.
+    repos = apply_policy(ctx, _OPS, original, ctx.attr.repos[RunfilesGroupPolicyInfo])
+    asserts.equals(env, (external,), repos.trace[0].matches)
+    asserts.false(env, external in repos.trace[-1].matches)
+    asserts.equals(env, 2, repos.group_count)
+
+    # Nothing remains after the explicit bucket, so no empty output is added.
+    empty = apply_policy(ctx, _OPS, resolved_groups([_partial(app)]), ctx.attr.policy[RunfilesGroupPolicyInfo])
+    asserts.equals(env, (), empty.trace[-1].matches)
+    asserts.equals(env, 1, empty.group_count)
+    return unittest.end(env)
+
+_match_all_test = unittest.make(_match_all_impl, attrs = {
+    "policy": attr.label(providers = [RunfilesGroupPolicyInfo]),
+    "repos": attr.label(providers = [RunfilesGroupPolicyInfo]),
+})
+
+def policy_test_suite(name):
+    """Declare unit and analysis tests, including expected analysis failures.
+
+    Args:
+        name: Name prefix and test suite target.
+    """
+    runfiles_group_bucket(name = name + "_leaf", include = ["//foo/..."], exclude = ["//foo:b"], max_groups = 7)
+    runfiles_group_bucket(name = name + "_left", deps = [":" + name + "_leaf"])
+    runfiles_group_bucket(name = name + "_right", deps = [":" + name + "_leaf"], include = ["//foo:b"])
+    runfiles_group_bucket(name = name + "_composed", deps = [":" + name + "_left", ":" + name + "_right"], max_groups = 2)
+    _bucket_dependencies_test(name = name + "_bucket_dependencies", bucket = ":" + name + "_composed")
+    runfiles_group_policy(
+        name = name + "_match_all_policy",
+        operations = [grouping.keep(["kept"]), grouping.exclude(["removed"])],
+        buckets = [":" + name + "_leaf", "//runfiles_group:match_all"],
+    )
+    runfiles_group_policy(
+        name = name + "_match_all_repos",
+        operations = [grouping.by_repo(["@bazel_skylib//..."])],
+        buckets = ["//runfiles_group:match_all"],
+    )
+    _match_all_test(name = name + "_match_all", policy = ":" + name + "_match_all_policy", repos = ":" + name + "_match_all_repos")
+    _selector_test(name = name + "_selectors")
+    _policies_test(name = name + "_operations")
+    _planning_test(name = name + "_planning")
+    tests = [name + "_match_all", name + "_bucket_dependencies", name + "_selectors", name + "_operations", name + "_planning"]
+    failures = [
+        ("//foo:all", "", "use :*"),
+        ("@no_such_policy_repo//...", "", "unknown repository"),
+        ("//foo::bar", "", "malformed label"),
+        ("//foo/../bar:x", "", "malformed package"),
+        ("//foo:", "", "malformed target"),
+        ("/invalid", "", "label patterns must start with //"),
+        ("", "name_at", "named groups must not start"),
+        ("", "name_slash", "named groups must not start"),
+        ("", "overlap", "matches both"),
+        ("", "exclude", "cannot exclude executable"),
+        ("", "named_repo", "matched no groups"),
+        ("", "unmatched", "matched no groups"),
+    ]
+    for i, (pattern, case, message) in enumerate(failures):
+        target = name + "_invalid_" + str(i)
+        _invalid(name = target, pattern = pattern, case = case, tags = ["manual"])
+        _failure_test(name = target + "_test", target_under_test = target, message = message)
+        tests.append(target + "_test")
+    runfiles_group_policy(name = name + "_keep", operations = [grouping.keep(["//foo/..."])])
+    runfiles_group_policy(name = name + "_hint", overrides = [grouping.override(["//foo:a"], weight = 3)])
+    runfiles_group_policy(name = name + "_explicit", operations = [grouping.keep(["//foo/..."])], overrides = [grouping.override(["//foo:a"], weight = 7)])
+
+    # The composed bucket protects a. The inherited exclusion leaves b outside,
+    # so they cannot merge even with a total budget of one.
+    runfiles_group_policy(name = name + "_assets", buckets = [":" + name + "_composed"])
+    _configured(name = name + "_with_bucket", runfiles_group_policy = ":" + name + "_assets")
+    _configured(name = name + "_default")
+    _configured(name = name + "_auto", runfiles_group_policy = "//runfiles_group:auto")
+    _configured(name = name + "_precedence", hints = [":" + name + "_hint"], runfiles_group_policy = select({"//conditions:default": ":" + name + "_explicit"}))
+    native.config_setting(name = name + "_opt", values = {"compilation_mode": "opt"})
+    _configured(name = name + "_select", runfiles_group_policy = select({
+        ":" + name + "_opt": ":" + name + "_keep",
+        "//conditions:default": "//runfiles_group:auto",
+    }))
+    _select_test(name = name + "_select_test", target_under_test = name + "_select", count = 2)
+    tests.append(name + "_select_test")
+    for suffix, target, count, flag, weight in [
+        ("composed_policy_test", "with_bucket", 2, False, -1),
+        ("default_test", "default", 1, False, -1),
+        ("flag_test", "default", 2, True, -1),
+        ("auto_test", "auto", 1, True, -1),
+        ("precedence_test", "precedence", 2, True, 7),
+    ]:
+        test = _flag_test if flag else _configured_test
+        test(name = name + "_" + suffix, target_under_test = name + "_" + target, count = count, weight = weight, check_bucket = target == "with_bucket")
+        tests.append(name + "_" + suffix)
+    native.test_suite(name = name, tests = tests)

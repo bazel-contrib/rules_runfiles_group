@@ -1,5 +1,6 @@
 load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
 load(":limit_test.bzl", "limit_test_suite")
+load(":policy_test.bzl", "policy_test_suite")
 
 bzl_library(
     name = "aspect_step",
@@ -39,6 +40,8 @@ bzl_library(
     visibility = [
         "//runfiles_group:__pkg__",
         "//runfiles_group/private:__subpackages__",
+    ],
+    deps = [
     ],
 )
 
@@ -93,25 +96,13 @@ bzl_library(
         "//runfiles_group/private:__subpackages__",
     ],
     deps = [
-        ":constants",
         ":limit",
         ":names",
         ":packager",
+        ":policy",
         ":resolve",
         ":resolved",
-        "//runfiles_group/private/providers:runfiles_group_transform_info",
-    ],
-)
-
-bzl_library(
-    name = "flag",
-    srcs = ["flag.bzl"],
-    visibility = [
-        "//runfiles_group:__pkg__",
-        "//runfiles_group/private:__subpackages__",
-    ],
-    deps = [
-        "@bazel_skylib//rules:common_settings",
+        "//runfiles_group/private/providers:runfiles_group_policy_info",
     ],
 )
 
@@ -203,3 +194,86 @@ bzl_library(
 )
 
 limit_test_suite(name = "limit_tests")
+
+bzl_library(
+    name = "limit_test",
+    srcs = ["limit_test.bzl"],
+    visibility = [
+        "//runfiles_group:__pkg__",
+        "//runfiles_group/private:__subpackages__",
+    ],
+    deps = [
+        ":entry",
+        ":limit",
+        ":names",
+        ":packager",
+        ":partial",
+        ":resolved",
+        "@bazel_skylib//lib:unittest",
+    ],
+)
+
+bzl_library(
+    name = "policy",
+    srcs = ["policy.bzl"],
+    visibility = [
+        "//runfiles_group:__pkg__",
+        "//runfiles_group/private:__subpackages__",
+    ],
+    deps = [
+        ":limit",
+        ":names",
+        ":partial",
+        ":resolve",
+        ":resolved",
+        ":selector",
+    ],
+)
+
+bzl_library(
+    name = "policy_attrs",
+    srcs = ["policy_attrs.bzl"],
+    visibility = [
+        "//runfiles_group:__pkg__",
+        "//runfiles_group/private:__subpackages__",
+    ],
+    deps = [
+        "//runfiles_group/private/providers:runfiles_group_policy_info",
+    ],
+)
+
+bzl_library(
+    name = "policy_test",
+    srcs = ["policy_test.bzl"],
+    visibility = [
+        "//runfiles_group:__pkg__",
+        "//runfiles_group/private:__subpackages__",
+    ],
+    deps = [
+        ":entry",
+        ":finalize",
+        ":limit",
+        ":packager",
+        ":partial",
+        ":policy",
+        ":policy_attrs",
+        ":resolved",
+        ":selector",
+        "//runfiles_group:policy",
+        "//runfiles_group:providers",
+        "@bazel_skylib//lib:unittest",
+    ],
+)
+
+bzl_library(
+    name = "selector",
+    srcs = ["selector.bzl"],
+    visibility = [
+        "//runfiles_group:__pkg__",
+        "//runfiles_group/private:__subpackages__",
+    ],
+    deps = [
+    ],
+)
+
+policy_test_suite(name = "policy_tests")

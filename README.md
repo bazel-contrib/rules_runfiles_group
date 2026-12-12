@@ -61,7 +61,8 @@ Tested against Bazel 7, 8, 9 and rolling.
 | `RunfilesGroupDescriberInfo` | the `_aspect_rule_hints` attribute of participating rules | Holds the function that describes a rule's groups. |
 | `RunfilesGroupInfo` | a describer, in `describe.node(add = ...)` | Runfiles a target adds to one group, with ordering and merge metadata. |
 | `RunfilesGroupPartialInfo` | a packager's aspect | One target's piece of a group, materialized by the packager. |
-| `RunfilesGroupTransformInfo` | an `aspect_hints` target | Transforms the finalized group set (drop a group, remap names, re-rank). |
+| `RunfilesGroupBucketInfo` | a bucket target | Reusable include/exclude depsets, composed through target dependencies. |
+| `RunfilesGroupPolicyInfo` | a policy target | Selects and groups runfiles at the consuming target, also usable in `aspect_hints`. |
 
 The full API reference is generated from the docstrings in
 [`runfiles_group/describe.bzl`](runfiles_group/describe.bzl) (for rules),
@@ -82,24 +83,40 @@ The full API reference is generated from the docstrings in
 packaging rules use the flat runfiles from `DefaultInfo`. If it does, you get smarter layer
 splitting with no change to your `BUILD` files.
 
-**Customizing groups with `aspect_hints`.** Rulesets may ship hint targets as mixins that adjust
-how groups are transformed — for example, one that drops the interpreter group because the base
-image already has it:
+**Customizing groups.** Use a bucket to keep selected groups separate from the rest of
+the package. For example, in `packaging/BUILD.bazel`, group the application libraries
+while leaving generated code available for automatic merging.
 
 ```starlark
-load("@rules_foo//foo:hints.bzl", "skip_interpreter")
+load("@rules_runfiles_group//runfiles_group:policy.bzl", "runfiles_group_bucket", "runfiles_group_policy")
 
-skip_interpreter(name = "skip_interpreter")
+runfiles_group_bucket(
+    name = "application",
+    include = ["//app/..."],
+    exclude = ["//app/generated/..."],
+)
 
-foo_binary(
-    name = "app",
-    aspect_hints = [":skip_interpreter"],
-    ...
+runfiles_group_policy(
+    name = "service",
+    buckets = [":application"],
+    visibility = ["//visibility:public"],
 )
 ```
 
-Hints work by attaching `RunfilesGroupTransformInfo`, which packaging rules pick up through an
-aspect; several can be combined on one target. See [the finalize step](#the-finalize-step).
+Set `runfiles_group_policy = "//packaging:service"` on a supporting packaging rule,
+or set `--@rules_runfiles_group//runfiles_group:default_policy=//packaging:service`
+for the workspace. The bucket produces one protected application group.
+To use weight-aware merging inside the bucket, set `max_groups` explicitly.
+Unselected groups still merge automatically. To combine everything else into
+one group, use `buckets = [":application", "@rules_runfiles_group//runfiles_group:match_all"]`.
+
+Each item in `include` or `exclude` is a label pattern such as `//app/...` or
+`@maven//...`, or a named group pattern such as `rules_python#pypi/nvidia_*`.
+Patterns resolve in the BUILD file that declares them. Use `deps` on a bucket
+to inherit patterns from other buckets.
+
+See [Grouping policies](docs/grouping-policies.md) for a complete image example,
+shared policies, reports, and advanced options.
 
 ---
 
@@ -195,9 +212,9 @@ every field.
 |-------|------|---------|-------------|
 | `name` | Label or str | — | The group's identity — see [Naming groups](#naming-groups). |
 | `content` | depset of File, or runfiles | — | The runfiles this target adds — see [The two content forms](#the-two-content-forms). |
-| `kind` | str | `""` | One of `describe.KINDS`. A stable, machine-readable selector for packagers. Does **not** affect ordering or merging. |
-| `rank` | int | `0` | Partial ordering key. Lower rank = earlier in the output. Groups at different ranks are never merged. |
-| `do_not_merge` | bool | `False` | If True, packagers must not merge this group with another. |
+| `kind` | str | `""` | One of `describe.KINDS`. A category for packagers. Does **not** affect ordering or merging. |
+| `rank` | int | `0` | Partial ordering key. Lower rank = earlier in the output. Automatic merging respects rank boundaries. |
+| `do_not_merge` | bool | `False` | Exclude this group from automatic merging. An explicit single-group bucket can still combine it. |
 | `weight` | int >= 0 or None | `None` | Merge priority hint. Lighter groups merge first when reducing group count. `None` lets the packager pick a default. |
 | `merge_affinity` | str | `""` | Merge grouping hint: groups sharing an affinity are preferred merge partners. `""` means no affinity. |
 
@@ -350,7 +367,8 @@ namespace to coordinate, and it is free — Bazel already interns Labels.
 
 **Many targets contributing to one group** — "interpreter", "std", "one per repository". No single
 target owns it, so name it with a **string**. Strings share one namespace across every ruleset
-reachable from a binary, so **prefix them with something unique to your ruleset**:
+reachable from a binary, so **prefix them with something unique to your ruleset**.
+A named group must be nonempty and cannot start with `@` or `/`.
 
 ```starlark
 describe.entry(name = ctx.label, content = own_files)              # per-target
@@ -385,9 +403,8 @@ and retains a boxed integer per target. Within a rank, the packager may order an
 
 ### `kind`, `merge_affinity` and `weight`
 
-`kind` is the protocol's stable selector. Names are Labels or ruleset-internal strings, so packager
-configuration keyed on a name breaks the moment a target is renamed; `kind` doesn't, which makes it
-the right key for a packager's "include these / exclude those / put these in that layer" options.
+`kind` classifies a group for packagers that need to distinguish types of content.
+Grouping policies select groups by label or name and can override their metadata.
 `describe.KINDS` is a closed set — `""`, `"foundation"`, `"third_party"`, `"first_party"`,
 `"debug"`, `"docs"` — and deliberately has **no** effect on ordering or merging.
 
@@ -540,8 +557,8 @@ and `[]` before that.
 2. **Combines groups that share a name** — all of them with `dedup = "root"`, only those that met
    for the first time at the root with `dedup = "eager"` — forwarding identical ones once and
    merging the rest with your `merge`.
-3. **Applies transforms** from every `aspect_hints` entry providing
-   `RunfilesGroupTransformInfo`, in order, re-validating each result.
+3. **Applies policies** from every `aspect_hints` entry providing
+   `RunfilesGroupPolicyInfo`, then the selected packaging policy.
 4. **Merges down to `max_groups`**, if given — see [Group count limits](#group-count-limits).
 5. **Orders by `(rank, name)`**, with the executable group last. Before merging, the executable
    group takes the highest rank of all present groups, so it still merges with the groups at that
@@ -555,9 +572,13 @@ It returns `struct(groups, by_name, executable_group, group_count)`, where `grou
 # In an aspect, hints are ctx.rule.attr.aspect_hints; in a rule that cannot see
 # them, pass []. The argument is mandatory on purpose: with a default, the correct
 # call and the one that silently ignores every user hint look identical.
-resolved = packager.finalize(ctx, binary[MyLayersInfo], _OPS, aspect_hints = hints, max_groups = 5)
+resolved = packager.finalize(
+    ctx, binary[MyLayersInfo], _OPS, aspect_hints = hints,
+    policy = packager.policy_from_ctx(ctx), max_groups = 5,
+)
 if resolved.group_count > 5:
-    fail("could not reduce to 5 groups")  # do_not_merge / rank constraints
+    # Only formats with a hard limit need to fail here.
+    fail("could not reduce to 5 groups")
 
 for group in resolved.groups:
     # group.name is a Label (per-target) or a string (named); packager.name_str()
@@ -569,10 +590,9 @@ for group in resolved.groups:
         ...
 ```
 
-Key the coarse, user-configurable parts of your API on `group.kind` rather than on individual
-names. Where you do accept names — an "exclude this group" option — match them against
-`packager.index_by_name_str(resolved)`, so a user can write either `"@@//src:lib_a"` (a
-per-target group's canonical label string) or `"my_rules#interpreter"`.
+Expose [grouping policies](docs/grouping-policies.md) to let users select groups
+in their BUILD file's repository context. Keep the original Label or string for
+group lookups. Use `packager.name_str()` when rendering output keys and reports.
 
 If ordering is irrelevant to your format, still finalize — that is what honors user hints — and
 treat the order of `resolved.groups` as arbitrary.
@@ -584,8 +604,8 @@ implementation: its handles are the runfiles contents themselves, and its merge 
 
 ### Group count limits
 
-`finalize(..., max_groups = N)` merges groups until at most `N` remain, for formats with a hard cap
-such as container image layers. It picks each merge in this order:
+`finalize(..., max_groups = N)` aims for at most `N` groups. It picks each merge
+in this order.
 
 1. **Same rank only.** Groups at different ranks never merge.
 2. **Prefer the same `merge_affinity`** (`""` is the shared "no affinity" bucket). It only merges
@@ -596,10 +616,19 @@ Each merged group is built with one call to your `merge`, however many steps pro
 `finalize()`'s result — reserving a layer for the executable only if no group carries it, say —
 call `finalize()` without `max_groups` and then `packager.limit(ctx, ops, resolved,
 max_groups = N)` yourself, with the same `executable_group_last`.
-`do_not_merge` groups are never touched, so `max_groups` may be unreachable — the caller **must**
+`do_not_merge` groups and policy-protected outputs are never touched, so `max_groups` may be unreachable — the caller **must**
 check `group_count`. The optional `merged_group_name` callback receives the two names in their
-original form and may return either; a merged group is rarely still one target's, so a string built
-with `packager.name_str()` is the usual answer.
+original form and may return either. For a new string name, use a prefix such as
+`"merged#"` before any rendered labels so the name starts with neither `@` nor `/`.
+
+### Selecting a policy
+
+Add `packager.POLICY_ATTRS` to the consuming rule's attributes and pass
+`policy = packager.policy_from_ctx(ctx)` to `finalize()`. Read these attributes only
+at the consumer, not in the dependency-walking aspect. The explicit attribute accepts
+`select()` and defaults to the `default_policy` label flag in the consumer's configuration.
+`packager.policy_report(resolved)` returns JSON-ready membership and budget diagnostics.
+Expose them as an output group named `runfiles_groups`.
 
 ### Respecting `aspect_hints`
 
@@ -624,7 +653,7 @@ latter.
 
 | Ruleset | Ordering | Merge-to-limit | `aspect_hints` support |
 |---------|----------|----------------|----------------------|
-| [`rules_img`](https://github.com/bazel-contrib/rules_img) (on the [`rgi_aspect_wip`](https://github.com/bazel-contrib/rules_img/tree/rgi_aspect_wip) branch)¹ | One layer per group, in rank order | Yes, via `layer_budget` | Yes |
+| [`rules_img`](https://github.com/bazel-contrib/rules_img) (on the [`grouping-policies`](https://github.com/bazel-contrib/rules_img/tree/grouping-policies) branch)¹ | One layer per group, in rank order | Yes, via `layer_budget` | Yes |
 | *Your ruleset here* | | | |
 
 ¹ Support lives on a separate branch until the API is frozen; it will be merged after that.

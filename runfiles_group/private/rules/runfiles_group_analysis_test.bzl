@@ -54,15 +54,18 @@ _RUNFILES_COMPONENTS = [
     ("root_symlinks", _get_root_symlinks),
 ]
 
+def _legal_join_name(name):
+    return "merged#" + name if name.startswith("@") or name.startswith("/") else name
+
 def _join_group_names(lighter_name, _lighter_weight, heavier_name, _heavier_weight):
-    return runfiles_groups.name_str(lighter_name) + "+" + runfiles_groups.name_str(heavier_name)
+    return _legal_join_name(runfiles_groups.name_str(lighter_name).removeprefix("merged#") + "+" + runfiles_groups.name_str(heavier_name).removeprefix("merged#"))
 
 def _make_join_group_names(prefix):
     def _join(lighter_name, _lighter_weight, heavier_name, _heavier_weight):
-        stripped = runfiles_groups.name_str(heavier_name)
+        stripped = runfiles_groups.name_str(heavier_name).removeprefix("merged#")
         if stripped.startswith(prefix):
             stripped = stripped[len(prefix):]
-        return runfiles_groups.name_str(lighter_name) + "+" + stripped
+        return _legal_join_name(runfiles_groups.name_str(lighter_name).removeprefix("merged#") + "+" + stripped)
 
     return _join
 
@@ -254,14 +257,6 @@ and optionally merge down to a group limit before ordering.
             aspects = [runfiles_groups_identity_aspect],
             mandatory = True,
             doc = "List of *_binary targets to test.",
-        ),
-        "check_disabled": attr.bool(
-            default = True,
-            doc = """\
-Deprecated and ignored. This used to analyze every binary a second time with the
-global @rules_runfiles_group//runfiles_group:enabled switch off, which nothing
-reads any more.
-""",
         ),
         "expected_group_names": attr.string_list(
             doc = """\

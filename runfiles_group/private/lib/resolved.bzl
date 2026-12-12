@@ -1,4 +1,4 @@
-"""The resolved group set that finalize() returns and transforms rebuild."""
+"""The resolved group set that finalize() returns and policies rebuild."""
 
 load("//runfiles_group/private/lib:constants.bzl", "LABEL_TYPE")
 load(
@@ -65,17 +65,21 @@ def raise_executable_group(by_name, executable_group):
     by_name[executable_group] = relabel(exe, {"rank": top})
     return by_name
 
-def make_resolved(by_name, executable_group, executable_group_last = False):
+def make_resolved(by_name, executable_group, executable_group_last = False, *, protected = None, members = None, trace = (), budgets = ()):
+    """Build a root-only result, retaining policy protection and provenance."""
     return struct(
         groups = ordered_groups(by_name, executable_group, executable_group_last),
         by_name = by_name,
         executable_group = executable_group,
+        group_count = len(by_name),
+        protected = protected or {},
+        members = members if members != None else {name: (name,) for name in by_name},
+        trace = tuple(trace),
+        budgets = tuple(budgets),
     )
 
 def resolved_groups(groups, *, executable_group = None):
     """Builds a resolved group set from a list of partials, ordered by (rank, name).
-
-    This is what a RunfilesGroupTransformInfo transform returns.
 
     Args:
         groups: List of RunfilesGroupPartialInfo. Names must be unique.

@@ -26,6 +26,8 @@ def _fake_package_impl(ctx):
         binary[RunfilesGroupIdentityInfo],
         runfiles_groups.IDENTITY_OPS,
         aspect_hints = hints,
+        policy = runfiles_groups.policy_from_ctx(ctx),
+        max_groups = ctx.attr.max_groups if ctx.attr.max_groups >= 0 else None,
     )
 
     # Write the manifest from an Args object rather than a string built during
@@ -64,6 +66,9 @@ def _fake_package_impl(ctx):
     for group in resolved.groups:
         output_groups[runfiles_groups.name_str(group.name)] = runfiles_groups.files(group.handle)
 
+    report = ctx.actions.declare_file(ctx.label.name + ".groups.json")
+    ctx.actions.write(report, json.encode_indent(runfiles_groups.policy_report(resolved)))
+    output_groups["runfiles_groups"] = depset([report])
     return [
         DefaultInfo(files = depset([manifest])),
         OutputGroupInfo(**output_groups),
@@ -71,11 +76,12 @@ def _fake_package_impl(ctx):
 
 fake_package = rule(
     implementation = _fake_package_impl,
-    attrs = {
+    attrs = dict(runfiles_groups.POLICY_ATTRS, **{
+        "max_groups": attr.int(default = -1),
         "binary": attr.label(
             mandatory = True,
             aspects = [_fake_package_aspect, runfiles_groups_identity_aspect],
             doc = "A binary target. Its runfiles groups are used when it describes them.",
         ),
-    },
+    }),
 )
