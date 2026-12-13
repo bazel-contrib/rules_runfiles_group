@@ -23,7 +23,8 @@ def packager_ops(*, materialize, merge, dedup = "eager"):
         merge: (ctx, name, partials) -> handle. Combines several partials into one
             group named `name`. The partials' coverages are pairwise disjoint --
             no raw piece reaches merge twice -- so concatenating their handles is
-            correct; a packager that would rather rebuild can read every raw
+            safe for disjoint content. Different pieces may contain overlapping paths.
+            A packager that would rather rebuild can read every raw
             piece's handle from partial.pieces, a depset of (contributor, handle)
             (or use the partial itself, if it has none). Called
             for partials that share a name, and for groups merged to satisfy
@@ -73,7 +74,7 @@ Label of the target that materialized it on itself.
 """,
     "shared": """\
 depset of RunfilesGroupPartialInfo: every other group reachable from this target:
-named groups, groups a target re-labeled, and file targets a parent synthesized.
+named groups, re-labeled groups, and pieces synthesized or replaced by a parent.
 With dedup = "eager", each name appears at most once.
 """,
     "fallback": """\

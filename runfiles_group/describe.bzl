@@ -7,8 +7,9 @@ consuming the groups; see //runfiles_group:packager.bzl for that.
     describe.entry(name, content, kind, rank, do_not_merge, weight, merge_affinity)
         Runfiles this target adds to one group. `content` is either a runfiles
         object or, for a group that is only files, the depset of File itself.
-    describe.merge_from(attr, toolchain = , fallback = , into = , regroup = , **metadata)
+    describe.merge_from(attr, toolchain = , fallback = , on_described = , into = , regroup = , **metadata)
         Merge in the groups of the targets in one attribute, or of one toolchain.
+        on_described(ctx, dep) may forward, skip or replace a described dependency.
     describe.node(add = , merge_from = , executable_group = )
         The final grouping for a single target and return value of the describer.
     describe.make_describer_rule(describe = )

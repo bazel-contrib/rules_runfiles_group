@@ -16,12 +16,12 @@ load("//runfiles_group/private/providers:runfiles_group_describer_info.bzl", "Ru
 
 _FALLBACKS = ["ignore", "synthesize"]
 
-def make_merge_from(attr = None, *, toolchain = None, fallback = "ignore", into = None, regroup = None, **overrides):
+def make_merge_from(attr = None, *, toolchain = None, fallback = "ignore", on_described = None, into = None, regroup = None, **overrides):
     """Describes one attribute or toolchain whose runfiles groups a target merges in.
 
     Renaming, regrouping and overriding flatten the attribute's partials, which is
     O(their whole subtree) for this target. Reserve them for targets that sit near
-    the top of a graph -- binaries, not libraries. Without them, the attribute's
+    the top of a graph -- binaries, not libraries. Without them, forwarded
     partials are merged in by reference.
 
     Args:
@@ -47,6 +47,12 @@ def make_merge_from(attr = None, *, toolchain = None, fallback = "ignore", into 
             describer, files included; build the entry with
             runfiles_groups.entry(), conventionally named dep.label. A toolchain
             is not a Target, so it only takes "ignore" or "synthesize".
+        on_described: Optional module-level function (ctx, dep) for attribute
+            dependencies that describe their groups. Return "forward" to keep
+            the usual groups, None to skip this edge, or one entry built with
+            runfiles_groups.entry() to replace the groups on this edge. Runs on
+            the merging target before any relabeling. Without this function,
+            described dependencies always forward their groups.
         into: Optional group name every incoming group is renamed to.
         regroup: Optional module-level def (partial, owner_label) -> dict | None,
             called once per incoming partial with the merging target's Label. A
@@ -74,6 +80,11 @@ def make_merge_from(attr = None, *, toolchain = None, fallback = "ignore", into 
         where = "runfiles_groups.merge_from({})".format(repr(attr))
         if type(fallback) != FUNCTION_TYPE and fallback not in _FALLBACKS:
             fail("{}: fallback must be one of {} or a function, got {}".format(where, _FALLBACKS, repr(fallback)))
+    if on_described != None:
+        if toolchain != None:
+            fail("{}: on_described requires an attribute".format(where))
+        if type(on_described) != FUNCTION_TYPE:
+            fail("{}: on_described must be a function, got {}".format(where, type(on_described)))
     if into != None:
         check_name(where + ": into", into)
         if regroup != None:
@@ -88,6 +99,7 @@ def make_merge_from(attr = None, *, toolchain = None, fallback = "ignore", into 
         toolchain = toolchain,
         where = where,
         fallback = fallback,
+        on_described = on_described,
         into = into,
         regroup = regroup,
         overrides = overrides,
