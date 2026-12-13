@@ -1,0 +1,8 @@
+{
+  "url": "https://bazel-contrib.github.io/rules_runfiles_group/assets/rules_img/v99.0.0-dev.20261213.1.040ac07/source.tar.gz",
+  "integrity": "sha256-yXxvxup6klJheNFvrtVWjXSSKFxgirkTZsyOTvZQVhI=",
+  "patches": {
+    "0000-set-dep-rules_runfiles_group.patch": "sha256-Cfr+Kat2pLHfqxRjwyZZGc3KguRFuSMyyCuGffxnkew="
+  },
+  "patch_strip": 1
+}
