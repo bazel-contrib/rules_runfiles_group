@@ -1,0 +1,23 @@
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -1,12 +1,13 @@
+ module(
+     name = "rules_jvm_external",
+-    version = "7.2",
+-    bazel_compatibility = [">=7.0.0"],
+-)
+-
+-# Must be first so its C++ toolchain is registered ahead of the autoconfigured
+-# one, which rejects the SDKSettings.json dependency newer Xcode clangs emit.
+-bazel_dep(name = "apple_support", version = "1.23.1", dev_dependency = True)
++    version = "99.0.0-dev.20261213.2.fa1aa4d",
++    bazel_compatibility = [">=7.0.0"],
++)
++
++# Must be first so its C++ toolchain is registered ahead of the autoconfigured
++# one, which rejects the SDKSettings.json dependency newer Xcode clangs emit.
++bazel_dep(name = "apple_support", version = "1.23.1", dev_dependency = True)
++
+ bazel_dep(name = "rules_android", version = "0.7.1")
+ bazel_dep(name = "bazel_features", version = "1.33.0")
+ bazel_dep(name = "bazel_skylib", version = "1.8.1")

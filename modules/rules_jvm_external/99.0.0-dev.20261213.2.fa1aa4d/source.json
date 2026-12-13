@@ -1,0 +1,9 @@
+{
+  "url": "https://bazel-contrib.github.io/rules_runfiles_group/assets/rules_jvm_external/99.0.0-dev.20261213.2.fa1aa4d/source.tar.gz",
+  "integrity": "sha256-Xkx92qTen2r5UeIPgFq8tPINl6Wm83nrWFbwL2m5i04=",
+  "strip_prefix": "rules_jvm_external-fa1aa4d96a99bc4855ae3e81ab4f28ec0d252a8a",
+  "patches": {
+    "0000-set-version.patch": "sha256-YSI5Lm2xmPLVzOuAsMbY6RgBRa/1cv+GLeyoDdC34jU="
+  },
+  "patch_strip": 1
+}
