@@ -284,6 +284,51 @@ So a dependency that does not describe itself *and* contributes to your `default
 merged in with `fallback = "synthesize"` or a fallback function, or a packager will find no group
 holding its files.
 
+**`on_described`** lets an attribute use different runfiles from the ones a dependency
+normally describes. Existing producers need no migration. Without this option a described
+dependency still forwards all its groups, even with a custom `fallback`.
+
+Pass a module-level function `(ctx, dep)` that runs on the merging target once per described
+dependency on that attribute. It can return
+
+- `"forward"` to reuse the dependency's owned and shared groups by reference,
+- `None` to skip this edge, or
+- one `describe.entry(...)` to replace the entire contribution on this edge.
+
+For example, an associate can contribute just its runtime classpath, while the same target in
+`data` contributes default outputs as well as runfiles.
+
+```starlark
+def _associate(_ctx, dep):
+    return describe.entry(name = dep.label, content = dep[JavaInfo].transitive_runtime_jars)
+
+def _data(ctx, dep):
+    info = dep[DefaultInfo]
+    files = ctx.runfiles(transitive_files = depset(transitive = [info.files]))
+    return describe.entry(name = dep.label, content = files.merge(info.default_runfiles))
+
+# In the consumer's describe.node(merge_from = ...):
+edges = [
+    describe.merge_from("associates", on_described = _associate, fallback = _associate),
+    describe.merge_from("data", on_described = _data, fallback = "synthesize"),
+]
+```
+
+Use the same callback for both keywords when both kinds of dependency follow the same
+rule. Only `fallback` sees files and undescribed targets. Toolchains do not support
+`on_described`. Relabeling happens after the decision. Skipping an edge does not prune
+aspect traversal or affect another path to the same target.
+
+A replacement is a shared piece materialized on the parent with the dependency as contributor.
+Build it from the rule's runtime providers. Keep runfiles objects intact to preserve symlinks
+and empty paths. The callback cannot filter a packager's handles, which may already be tar
+files. Prefer forwarding whenever the original groups fit. A replacement collapses their
+boundaries and metadata, and materializing it at multiple parents can cost extra actions.
+Use consistent group names for overlapping paths and check the result with
+`runfiles_group_analysis_test` and `overlapping_group_behavior = "error"`. The identity
+packager unions same-named contributions, but distinct opaque artifacts can contain the same
+path. Packagers that concatenate artifacts need disjoint content or their own path handling.
+
 **`into`, `regroup` and metadata overrides** re-label incoming groups, which is how a binary decides
 the grouping its dependencies are packaged with:
 
@@ -525,10 +570,10 @@ runfiles object. It lives inside a depset element, so it **must be immutable**: 
 Both operations must be module-level `def`s.
 
 **Where same-named groups are combined.** `aspect_step()` keeps two depsets per target. *Owned*
-groups are named by the Label of the target that materialized them on itself; nothing else can
-produce that name, so they always travel by reference. Every other group — named groups, groups a
-binary re-labeled, file targets a parent synthesized — is *shared*, and can meet a group of the same
-name further up. `packager.packager_ops(..., dedup = ...)` decides what happens then:
+groups are named by the Label of the target that materialized them on itself and travel by
+reference. All other groups are *shared*, including named groups, relabeled groups and
+pieces materialized by a parent. An edge replacement with the same name as an owned group
+meets it in `finalize()`. `packager.packager_ops(..., dedup = ...)` decides what happens then:
 
 - `"eager"` (the default): on the target where they meet. If its dependencies carry the identical
   partial, it is forwarded once; otherwise your `merge` combines them right there, so a layer is
@@ -539,9 +584,9 @@ name further up. `packager.packager_ops(..., dedup = ...)` decides what happens 
 
 Either way, a merged partial records the raw pieces it was built from in `partial.pieces`, a
 depset of `(contributor, handle)` tuples that references the pieces of whatever it merged instead
-of copying them. **`merge` always receives inputs with disjoint pieces**: concatenating their layers never ships a
-file twice. A packager that would rather rebuild a merged layer reads its pieces' handles from
-`partial.pieces`.
+of copying them. **`merge` always receives inputs with disjoint pieces**. This deduplicates piece
+identities. Different handles may still contain overlapping paths. A packager can rebuild a
+merged layer from the handles in `partial.pieces`.
 
 **Propagation cost before Bazel 9.** `ATTR_ASPECTS` walks exactly each rule's
 `_runfiles_group_attrs` where Bazel offers an aspect propagation filter (Bazel 9+). A rule with

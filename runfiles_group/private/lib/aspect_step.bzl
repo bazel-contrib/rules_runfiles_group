@@ -43,7 +43,7 @@ def aspect_step(target, ctx, ops, *, info):
 
     For a target whose rule has a runfiles group describer, it materializes each
     entry the target adds, and merges in its attributes' and toolchains' partials -- by reference,
-    unless the merge_from() spec renames or regroups them. With ops.dedup =
+    unless the merge_from() spec changes their contribution or metadata. With ops.dedup =
     "eager", shared groups that meet here under one name are forwarded once if
     identical and merged otherwise. For any other target it materializes the
     target's DefaultInfo as `fallback`, for parents to use.
@@ -94,8 +94,8 @@ def aspect_step(target, ctx, ops, *, info):
         specs = [make_merge_from(attr) for attr in walked]
 
     # A partial is owned when it is named by the Label of the target that
-    # materialized it on itself: nothing else can produce that name, so owned
-    # partials never collide and never need looking at. Everything else is shared.
+    # materialized it on itself. Owned partials never collide with each other.
+    # Same-named shared pieces meet them at finalize().
     owned_direct = []
     owned_transitive = []
     shared_direct = []
@@ -123,7 +123,16 @@ def aspect_step(target, ctx, ops, *, info):
         for dep in deps:
             dep_info = dep[info] if info in dep else None
             if dep_info != None and dep_info.fallback == None:
-                # The dependency describes its groups.
+                if spec.on_described != None:
+                    result = spec.on_described(ctx, dep)
+                    if result == None:
+                        continue
+                    if result != "forward":
+                        # Like a custom fallback, this piece is materialized on the
+                        # parent. Other edges can still forward the original groups.
+                        check_entry("{}: on_described result for {}".format(spec.where, dep.label), result)
+                        shared_in.append(_materialize(ctx, ops, result, dep.label))
+                        continue
                 owned_in_transitive.append(dep_info.owned)
                 shared_in_transitive.append(dep_info.shared)
             elif custom_fallback != None:

@@ -35,11 +35,13 @@ RULE SIDE -- inside a describer (target, ctx), with rule attributes under ctx.ru
     runfiles_groups.entry(name, content, kind, rank, do_not_merge, weight, merge_affinity)
         Runfiles this target adds to one group. `content` is either a runfiles
         object or, for a group that is only files, the depset of File itself.
-    runfiles_groups.merge_from(attr, toolchain = , fallback = , into = , regroup = , **metadata)
+    runfiles_groups.merge_from(attr, toolchain = , fallback = , on_described = , into = , regroup = , **metadata)
         Merge in the groups of the targets in one attribute, or of one toolchain. `fallback =
         "synthesize"` gives a dependency that does not describe itself one group
         holding its DefaultInfo; `into` renames every incoming group; `regroup` is
         a module-level def (partial, owner_label) -> dict of overrides, or None.
+        `on_described(ctx, dep)` returns "forward", None to skip, or an entry
+        replacing the groups on this attribute edge.
         Renaming and regrouping only touch metadata: the packager's artifacts pass
         through unchanged.
     runfiles_groups.node(add = , merge_from = , executable_group = )
