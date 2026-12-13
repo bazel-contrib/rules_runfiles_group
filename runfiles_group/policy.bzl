@@ -104,19 +104,28 @@ def runfiles_group_bucket(name, *, include = [], exclude = [], deps = [], match_
         **kwargs
     )
 
+def _bucket_operation(target, kind):
+    bucket = target[RunfilesGroupBucketInfo]
+    return dict(
+        kind = kind,
+        bucket = target.label,
+        name = str(target.label),
+        display_name = target.label.name,
+        selector = dict(include = bucket.include, exclude = bucket.exclude),
+        match_all = getattr(bucket, "match_all", False),
+        max_groups = bucket.max_groups if kind == "bucket" else None,
+        require_match = bucket.require_match,
+    )
+
 def _policy_impl(ctx):
     operations = json.decode(ctx.attr.instructions)
+    included = {target.label: True for target in ctx.attr.buckets}
     for target in ctx.attr.buckets:
-        bucket = target[RunfilesGroupBucketInfo]
-        operations.append(dict(
-            kind = "bucket",
-            name = str(target.label),
-            display_name = target.label.name,
-            selector = dict(include = bucket.include, exclude = bucket.exclude),
-            match_all = getattr(bucket, "match_all", False),
-            max_groups = bucket.max_groups,
-            require_match = bucket.require_match,
-        ))
+        operations.append(_bucket_operation(target, "bucket"))
+    for target in ctx.attr.exclude_buckets:
+        if target.label in included:
+            fail("{}: {} appears in both buckets and exclude_buckets".format(ctx.label, target.label))
+        operations.append(_bucket_operation(target, "exclude"))
     return [RunfilesGroupPolicyInfo(operations = operations, owner = ctx.label)]
 
 _policy = rule(
@@ -124,21 +133,25 @@ _policy = rule(
     attrs = {
         "instructions": attr.string(mandatory = True),
         "buckets": attr.label_list(providers = [RunfilesGroupBucketInfo]),
+        "exclude_buckets": attr.label_list(providers = [RunfilesGroupBucketInfo]),
     },
 )
 
-def runfiles_group_policy(name, *, overrides = [], buckets = [], operations = [], **kwargs):
+def runfiles_group_policy(name, *, overrides = [], buckets = [], exclude_buckets = [], operations = [], **kwargs):
     """Declare a policy with bucket target labels and inline metadata operations.
 
     Args:
         name: Policy target name.
         overrides: Metadata override instructions, in declaration order.
         buckets: Labels of reusable runfiles_group_bucket targets.
+        exclude_buckets: Bucket targets whose selections to remove from the package.
+            Exclusion wins over grouping. Excluding match_all drops unclaimed groups.
+            The executable group must survive. Bucket count limits are ignored.
         operations: Inline keep, by_repo, exclude, or override instructions.
         **kwargs: Common rule attributes, such as visibility.
     """
     compiled = [_compile_operation(op) for op in overrides + operations]
-    _policy(name = name, instructions = json.encode(compiled), buckets = buckets, **kwargs)
+    _policy(name = name, instructions = json.encode(compiled), buckets = buckets, exclude_buckets = exclude_buckets, **kwargs)
 
 grouping = struct(
     by_repo = _by_repo,

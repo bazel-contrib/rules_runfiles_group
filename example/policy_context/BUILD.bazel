@@ -23,3 +23,9 @@ runfiles_group_bucket(
 )
 
 exports_files(["external.txt"])
+
+runfiles_group_bucket(
+    name = "external_data",
+    include = ["//:external.txt"],
+    visibility = ["//visibility:public"],
+)

@@ -102,3 +102,17 @@ the translations bucket contains the label `//resources:greetings.json`.
 The label `//resources:settings.json` remains eligible for automatic merging.
 Changing each JSON file independently changed only its own layer digest in
 both images. Restoring the inputs restored the original digests.
+
+## Excluding dependencies supplied by a base image
+
+The exclusion policy removed five ML groups from Grain and nine Maven groups
+from Closure Compiler. Neither package retained any of the removed identities
+or paths owned exclusively by those groups. Paths shared with retained groups
+can still appear in the package.
+
+For each project, the test used the protected dependency layers as a simulated
+base image and supplied the launcher links for repositories missing from the
+application layers. Overlaying the eight application layers reproduced the
+unlimited package's file contents, modes, and symlink targets. The combined
+trees contained 5,689 files and links for Grain and 147 for Closure Compiler.
+Grain passed all 80 batching tests, and the compiled JavaScript printed `49`.

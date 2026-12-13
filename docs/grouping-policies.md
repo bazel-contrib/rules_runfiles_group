@@ -74,6 +74,64 @@ Omit `match_all` to let the packager merge the remaining groups automatically.
 Use it alone to combine all eligible groups into a single output. Putting it
 last makes the fallback easy to see. Bucket order does not determine output order.
 
+## Leave groups out of a package
+
+Suppose the destination already provides the Lumen runtime. Reuse the same
+`:runtime` bucket from the standalone package above.
+
+```starlark
+runfiles_group_policy(
+    name = "editor_without_runtime",
+    exclude_buckets = [":runtime"],
+)
+
+bundle_archive(
+    name = "editor_update",
+    binary = "//app:editor",
+    runfiles_group_policy = ":editor_without_runtime",
+)
+```
+
+This removes the runtime groups before merging. Everything else follows
+the usual automatic grouping rules. You can use `select()` on
+`exclude_buckets` to vary the list by configuration.
+
+| What you want | Where to put the selection |
+| --- | --- |
+| Package a bucket separately | Policy `buckets` |
+| Omit a bucket from the package | Policy `exclude_buckets` |
+| Leave a group out of just one bucket | Bucket `exclude` |
+| Omit groups using inline patterns | Policy `operations` with `grouping.exclude` |
+
+An excluded bucket uses its own include and exclude patterns, including
+patterns from `deps`. Its `max_groups` has no effect. Its `require_match`
+still applies. Several exclusions can overlap. Exclusion takes priority
+over grouping, but listing the very same target in both attributes is an error.
+
+### Package only selected groups
+
+To omit everything else, put the public `match_all` bucket in
+`exclude_buckets`. Make sure you keep the executable and everything it needs.
+
+```starlark
+runfiles_group_bucket(
+    name = "editor_files",
+    include = ["//app/..."],
+)
+
+runfiles_group_policy(
+    name = "editor_minimal",
+    buckets = [":editor_files", ":runtime"],
+    exclude_buckets = ["@rules_runfiles_group//runfiles_group:match_all"],
+)
+```
+
+The remainder skips groups claimed by ordinary buckets, `keep`, or
+`by_repo`. Removing the executable group fails analysis. Other runtime
+dependencies can still be omitted, so test the resulting package. If
+multiple groups supply the same file, excluding just one can leave another
+copy in the package.
+
 ## Choose which groups belong together
 
 Use one pattern per list item. A group must match at least one entry in
@@ -89,8 +147,9 @@ runfiles_group_bucket(
 )
 ```
 
-**A bucket's `exclude` keeps files in the package.** To remove groups from
-the package, use [`grouping.exclude`](#advanced-policy-operations).
+A bucket's `exclude` leaves groups available for other buckets. To remove
+groups from the package, use [`exclude_buckets`](#leave-groups-out-of-a-package)
+or the inline [`grouping.exclude`](#advanced-policy-operations).
 
 | To select | Pattern |
 | --- | --- |
@@ -220,6 +279,11 @@ group key. Display names are for reading and can repeat. Write selectors
 against the incoming group identities. Check `matches` for each operation's
 selection, `protected_by` for protected outputs, and `budgets` for constraints.
 
+For a group created by a bucket target, `bucket` gives the originating label.
+The `excluded` list records the operation, bucket label (if any), and
+original members removed. Overlapping exclusions report each removal once.
+Use `matches` to see every matching operation.
+
 Empty selections are allowed so different binaries can share a policy. Set
 `require_match = True` on a bucket to catch a misspelled pattern or an
 unexpected change in the producer's group names.
@@ -292,6 +356,18 @@ keeps, repository grouping, and finally `match_all`. Later grouping operations
 skip previously protected outputs. Metadata overrides and explicit removals
 can still affect them. The global budget only merges unprotected groups.
 
+### Exclude groups created by binary hints
+
+If an earlier policy already packaged `:runtime`, adding that bucket to
+`exclude_buckets` removes all its outputs, even when it produced several.
+The policy tracks the original bucket label independently of display names.
+
+Other explicit bucket exclusions can remove an earlier output when they
+select all its original members. Matching only some members fails analysis.
+Exclude the whole bucket or change the earlier policy to group those members
+separately. A remainder exclusion leaves earlier protected outputs alone,
+unless it names the same bucket that produced them.
+
 ### For rule authors
 
 Use Label identities for target groups. Named groups cannot start with `@`
@@ -348,6 +424,10 @@ Each nonempty bucket produces one runfiles layer. The executable gets a
 separate layer if no group carries it. The same policy attribute works on
 `layer_from_binary`. To merge unclaimed groups automatically instead, omit
 `match_all` and set a positive `layer_budget`.
+
+If a base image supplies a bucket, put it in `exclude_buckets`. With shared
+runfiles, the base also needs to provide the launcher links for repositories
+that are absent from all remaining groups.
 
 Inspect the generated layer target's report with these commands.
 

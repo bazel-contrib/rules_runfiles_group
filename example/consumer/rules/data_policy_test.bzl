@@ -33,11 +33,24 @@ def _impl(ctx):
         [("named", "starlark_runfiles_group#" + name) for name in ["entrypoint", "interpreter", "std"]],
     ]
     asserts.equals(env, sorted(expected), sorted(actual))
+
+    # The bucket's //:external.txt resolves in the external module.
+    filtered = runfiles_groups.finalize(
+        ctx,
+        ctx.attr.binary[RunfilesGroupIdentityInfo],
+        runfiles_groups.IDENTITY_OPS,
+        aspect_hints = [],
+        policy = ctx.attr.exclusion,
+    )
+    removed = runfiles_groups.policy_report(filtered)["excluded"][0]["members"]
+    asserts.equals(env, [_label("@policy_context//:external.txt")], [(m["type"], m["name"]) for m in removed])
+    asserts.false(env, Label("@policy_context//:external.txt") in filtered.by_name)
     return unittest.end(env)
 
 data_policy_test = unittest.make(_impl, attrs = {
     "binary": attr.label(aspects = [runfiles_groups_identity_aspect]),
     "policy": attr.label(providers = [RunfilesGroupPolicyInfo]),
+    "exclusion": attr.label(providers = [RunfilesGroupPolicyInfo]),
 })
 
 def _report_output_impl(ctx):

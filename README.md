@@ -631,7 +631,9 @@ Add `packager.POLICY_ATTRS` to the consuming rule's attributes and pass
 `policy = packager.policy_from_ctx(ctx)` to `finalize()`. Read these attributes only
 at the consumer, not in the dependency-walking aspect. The explicit attribute accepts
 `select()` and defaults to the `default_policy` label flag in the consumer's configuration.
-`packager.policy_report(resolved)` returns JSON-ready membership and budget diagnostics.
+A policy can reuse bucket targets in [`exclude_buckets`](docs/grouping-policies.md#leave-groups-out-of-a-package)
+to remove their groups before merging. Package only the surviving groups, even when none remain.
+`packager.policy_report(resolved)` returns JSON-ready membership, exclusion and budget diagnostics.
 Expose them as an output group named `runfiles_groups`.
 
 ### Respecting `aspect_hints`

@@ -36,6 +36,7 @@ def _materialize_plan(ctx, ops, resolved, executable_group_last):
         protected = resolved.protected,
         members = resolved.members,
         bucket_names = resolved.bucket_names,
+        bucket_origins = resolved.bucket_origins,
         trace = resolved.trace,
         budgets = resolved.budgets,
     )
@@ -112,6 +113,7 @@ def finalize(ctx, info, ops, *, aspect_hints, policy = None, max_groups = None, 
             protected = resolved.protected,
             members = resolved.members,
             bucket_names = resolved.bucket_names,
+            bucket_origins = resolved.bucket_origins,
             trace = resolved.trace,
             budgets = resolved.budgets,
         )

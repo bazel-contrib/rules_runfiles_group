@@ -22,7 +22,7 @@ def snapshot(bucket):
     return {
         group["identity"]["name"]: hashlib.file_digest((bin_dir / f"rgi_protected_{index}.tgz").open("rb"), "sha256").hexdigest()
         for index, group in enumerate(report["groups"])
-        if (group["protected_by"] or "").endswith(f"rgi_policy_{bucket})")
+        if (group["bucket"] or "").endswith(f":rgi_policy_{bucket}")
     }
 
 def build():
