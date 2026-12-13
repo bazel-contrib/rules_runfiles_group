@@ -866,9 +866,15 @@ runfiles_group_policy(
     ])],
 )
 
+runfiles_group_policy(
+    name = "without_external_data",
+    exclude_buckets = ["@policy_context//:external_data"],
+)
+
 data_policy_test(
     name = "test_data_policy",
     binary = ":data_binary",
+    exclusion = ":without_external_data",
     policy = ":data_policy",
 )
 

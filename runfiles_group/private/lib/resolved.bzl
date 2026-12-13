@@ -65,7 +65,7 @@ def raise_executable_group(by_name, executable_group):
     by_name[executable_group] = relabel(exe, {"rank": top})
     return by_name
 
-def make_resolved(by_name, executable_group, executable_group_last = False, *, protected = None, members = None, bucket_names = None, trace = (), budgets = ()):
+def make_resolved(by_name, executable_group, executable_group_last = False, *, protected = None, members = None, bucket_names = None, bucket_origins = None, trace = (), budgets = ()):
     """Build a root-only result, retaining policy protection and provenance."""
     return struct(
         groups = ordered_groups(by_name, executable_group, executable_group_last),
@@ -74,6 +74,7 @@ def make_resolved(by_name, executable_group, executable_group_last = False, *, p
         group_count = len(by_name),
         protected = protected or {},
         bucket_names = bucket_names or {},
+        bucket_origins = bucket_origins or {},
         members = members if members != None else {name: (name,) for name in by_name},
         trace = tuple(trace),
         budgets = tuple(budgets),

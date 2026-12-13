@@ -123,7 +123,9 @@ load("@rules_runfiles_group//runfiles_group:policy.bzl", "grouping", "runfiles_g
         labels.append(":" + name)
     output.write(f"runfiles_group_policy(name='rgi_policy', buckets={labels!r})\n")
     output.write(f"runfiles_group_policy(name='rgi_repos', operations=[grouping.by_repo(include={repository!r})])\n")
+    output.write(f"runfiles_group_policy(name='rgi_exclude', exclude_buckets={labels[:1]!r})\n")
     for name, policy, budget in [
+        ("excluded", ":rgi_exclude", 8),
         ("unlimited", "@rules_runfiles_group//runfiles_group:auto", 0),
         ("auto", "@rules_runfiles_group//runfiles_group:auto", 8),
         ("protected", ":rgi_policy", 8),
@@ -148,4 +150,4 @@ common --incompatible_autoload_externally=+@rules_cc,+@rules_shell
 common --incompatible_default_to_explicit_init_py
 build --jobs=4
 ''')
-print("Targets:", " ".join(f"//{package}:rgi_{suffix}" for suffix in ["unlimited", "auto", "protected", "by_repo"]))
+print("Targets:", " ".join(f"//{package}:rgi_{suffix}" for suffix in ["unlimited", "auto", "protected", "by_repo", "excluded"]))

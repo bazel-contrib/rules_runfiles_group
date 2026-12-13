@@ -6,8 +6,8 @@ known compatibility limitations.
 These scripts add validation targets to **disposable checkouts**. They do not
 change the projects' application source. `prepare.py` updates the language rule
 to the runfiles-group producer snapshot, adds the local grouping and image rules,
-and declares four packagings of the same executable: unlimited, automatic,
-protected buckets, and repository buckets.
+and declares five packagings of the same executable with unlimited, automatic,
+protected, repository and excluded-bucket policies.
 
 Projects selected:
 
@@ -53,7 +53,7 @@ rules_python loads so the candidate producer implementation is actually used.
 The application and test source remain unchanged. Protected ML selectors use
 stable distribution names; repository selectors use the project's own mapping.
 
-Build each `rgi_unlimited`, `rgi_auto`, `rgi_protected`, and `rgi_by_repo` target
+Build each `rgi_unlimited`, `rgi_auto`, `rgi_protected`, `rgi_by_repo` and `rgi_excluded` target
 printed by `prepare.py`, adding `--output_groups=+runfiles_groups`. For Grain,
 also set `--@rules_python//python/config_settings:python_version=3.11` and
 `--@com_google_protobuf//bazel/toolchains:prefer_prebuilt_protoc=true`. Set
@@ -67,6 +67,12 @@ python3 integration/real_world/compare.py /path/to/grain \
 python3 integration/real_world/compare.py /path/to/closure-compiler \
   '' /path/to/new/compiler-extractions
 ```
+
+The excluded variant omits Grain's ML bucket or Closure Compiler's Maven bucket.
+The comparison checks the removed identities and verifies that files owned only
+by the omitted bucket are absent. It restores those dependency layers and their
+shared runfiles links from the protected build to simulate a base image before
+comparing and running the combined package.
 
 Comparison extracts all layers in order and checks that every policy preserves
 file contents, symlinks, and file modes relative to unlimited packaging. It

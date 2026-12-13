@@ -245,11 +245,70 @@ def _planning_impl(ctx):
 
 _planning_test = unittest.make(_planning_impl)
 
+def _exclusions_impl(ctx):
+    env = unittest.begin(ctx)
+    a = Label("//foo:a")
+    b = Label("//foo:b")
+    foreign = Label("@bazel_skylib//lib:sets")
+    parts = [
+        _partial(a, do_not_merge = True),
+        _partial(b),
+        _partial(foreign),
+        _partial("runtime"),
+        _partial("debug"),
+    ]
+    info = struct(owned = depset(parts), shared = depset(), fallback = None, executable_group = b)
+    calls = []
+    ops = packager_ops(materialize = _materialize, merge = _record_merge)
+    recording = struct(runfiles = ctx.runfiles, calls = calls)
+    for hints in [[], [ctx.attr.hint]]:
+        result = finalize(recording, info, ops, aspect_hints = hints, policy = ctx.attr.drop, max_groups = 1)
+        asserts.equals(env, [(b,)], result.members.values())
+        asserts.equals(env, b, result.executable_group)
+        report = policy_report(limit(ctx, _OPS, result, max_groups = 0))
+        removed = [m["name"] for op in report["excluded"] for m in op["members"]]
+        asserts.equals(env, sorted([str(a), str(foreign), "runtime", "debug"]), sorted(removed))
+        asserts.equals(env, str(ctx.attr.bucket.label), report["excluded"][0]["bucket"])
+        asserts.equals(env, {}, result.bucket_origins)
+        asserts.true(env, report["budgets"][-1].unmet)
+    asserts.equals(env, [], calls)
+
+    # The same bucket may have several protected outputs from a binary hint.
+    hinted = finalize(ctx, info, _OPS, aspect_hints = [ctx.attr.hint], max_groups = 4)
+    asserts.equals(env, [ctx.attr.bucket.label] * 2, hinted.bucket_origins.values())
+    dropped = apply_policy(ctx, _OPS, hinted, ctx.attr.drop[RunfilesGroupPolicyInfo])
+    asserts.equals(env, {}, dropped.bucket_origins)
+
+    # Explicit exclusions beat a broader grouping selection and by_repo.
+    for policy in [ctx.attr.overlap, ctx.attr.repo]:
+        result = finalize(ctx, info, _OPS, aspect_hints = [], policy = policy)
+        asserts.equals(env, [(b,)], result.members.values())
+        asserts.equals(env, 1, len(result.protected))
+
+    # Explicit and repository selections survive an excluded remainder.
+    kept = finalize(ctx, info, _OPS, aspect_hints = [], policy = ctx.attr.allow, max_groups = 1)
+    asserts.equals(env, [a, b], sorted([m for group in kept.members.values() for m in group]))
+    asserts.equals(env, 2, kept.group_count)
+    return unittest.end(env)
+
+_exclusions_test = unittest.make(_exclusions_impl, attrs = {
+    "bucket": attr.label(),
+    "hint": attr.label(),
+    "drop": attr.label(),
+    "allow": attr.label(),
+    "overlap": attr.label(),
+    "repo": attr.label(),
+})
+
 def _invalid_impl(ctx):
     if ctx.attr.case in ["name_at", "name_slash"]:
         _partial("@bad" if ctx.attr.case == "name_at" else "/bad")
     elif ctx.attr.case == "named_repo":
         apply_policy(ctx, _OPS, resolved_groups([_partial("foo")]), _policy([grouping.by_repo(["foo"], require_match = True)]))
+    elif ctx.attr.case == "drop_executable":
+        exe = Label("//foo:app")
+        original = resolved_groups([_partial(exe)], executable_group = exe)
+        apply_policy(ctx, _OPS, original, ctx.attr.policy[RunfilesGroupPolicyInfo])
     elif ctx.attr.pattern:
         compile_selector([ctx.attr.pattern], resolve_label = Label)
     else:
@@ -263,7 +322,7 @@ def _invalid_impl(ctx):
         apply_policy(ctx, _OPS, original, _policy(operations))
     return []
 
-_invalid = rule(implementation = _invalid_impl, attrs = {"pattern": attr.string(), "case": attr.string()})
+_invalid = rule(implementation = _invalid_impl, attrs = {"pattern": attr.string(), "case": attr.string(), "policy": attr.label()})
 
 def _failure_impl(ctx):
     env = analysistest.begin(ctx)
@@ -286,6 +345,9 @@ def _configured_test_impl(ctx):
     env = analysistest.begin(ctx)
     result = analysistest.target_under_test(env)[_PolicyTestInfo].resolved
     asserts.equals(env, ctx.attr.count, result.group_count)
+    if ctx.attr.check_exclusion:
+        asserts.equals(env, [Label("//foo:b")], result.by_name.keys())
+        asserts.equals(env, [str(Label("//foo:a"))], [m["name"] for op in policy_report(result)["excluded"] for m in op["members"]])
     if ctx.attr.check_bucket:
         asserts.equals(env, 1, len(result.protected))
         asserts.equals(env, [(Label("//foo:a"),)], [result.members[name] for name in result.protected])
@@ -294,9 +356,11 @@ def _configured_test_impl(ctx):
         asserts.equals(env, ctx.attr.weight, result.by_name[Label("//foo:a")].weight)
     return analysistest.end(env)
 
-_configured_attrs = {"count": attr.int(), "weight": attr.int(default = -1), "check_bucket": attr.bool()}
+_configured_attrs = {"check_exclusion": attr.bool(), "count": attr.int(), "weight": attr.int(default = -1), "check_bucket": attr.bool()}
 _configured_test = analysistest.make(_configured_test_impl, attrs = _configured_attrs)
 _flag_test = analysistest.make(_configured_test_impl, config_settings = {str(Label("//runfiles_group:default_policy")): str(Label("//runfiles_group/private/lib:policy_tests_keep"))}, attrs = _configured_attrs)
+
+_exclude_flag_test = analysistest.make(_configured_test_impl, config_settings = {str(Label("//runfiles_group:default_policy")): str(Label("//runfiles_group/private/lib:policy_tests_drop_a"))}, attrs = _configured_attrs)
 
 _select_test = analysistest.make(_configured_test_impl, config_settings = {"//command_line_option:compilation_mode": "opt"}, attrs = _configured_attrs)
 
@@ -432,4 +496,60 @@ def policy_test_suite(name):
         test = _flag_test if flag else _configured_test
         test(name = name + "_" + suffix, target_under_test = name + "_" + target, count = count, weight = weight, check_bucket = target == "with_bucket")
         tests.append(name + "_" + suffix)
+    leaf = ":" + name + "_composed"
+    payload = ":" + name + "_payload"
+    rest = "//runfiles_group:match_all"
+    runfiles_group_bucket(
+        name = name + "_payload",
+        deps = [leaf],
+        include = ["@bazel_skylib//...", "runtime"],
+        max_groups = 2,
+        require_match = True,
+    )
+    runfiles_group_bucket(name = name + "_debug", include = ["debug", "//foo:a"])
+    runfiles_group_bucket(name = name + "_both", include = ["//foo/..."])
+    runfiles_group_policy(name = name + "_provide", buckets = [payload])
+    exclusions = [payload, ":" + name + "_debug"]
+    runfiles_group_policy(name = name + "_drop", exclude_buckets = exclusions)
+    runfiles_group_policy(name = name + "_allow", buckets = [leaf], operations = [grouping.by_repo(["//foo/..."])], exclude_buckets = [rest])
+    runfiles_group_policy(name = name + "_overlap", buckets = [":" + name + "_both"], exclude_buckets = exclusions)
+    runfiles_group_policy(name = name + "_repo", operations = [grouping.by_repo(["//..."])], exclude_buckets = exclusions)
+    _exclusions_test(
+        name = name + "_exclusions",
+        bucket = payload,
+        hint = ":" + name + "_provide",
+        drop = ":" + name + "_drop",
+        allow = ":" + name + "_allow",
+        overlap = ":" + name + "_overlap",
+        repo = ":" + name + "_repo",
+    )
+    tests.append(name + "_exclusions")
+
+    runfiles_group_policy(name = name + "_drop_a", exclude_buckets = [leaf])
+    runfiles_group_policy(name = name + "_drop_select", exclude_buckets = select({
+        ":" + name + "_opt": [leaf],
+        "//conditions:default": [],
+    }))
+    _configured(name = name + "_drop_config", runfiles_group_policy = ":" + name + "_drop_select")
+    _select_test(name = name + "_drop_select_test", target_under_test = name + "_drop_config", count = 1, check_exclusion = True)
+    _exclude_flag_test(name = name + "_drop_flag_test", target_under_test = name + "_default", count = 1, check_exclusion = True)
+    tests.extend([name + "_drop_select_test", name + "_drop_flag_test"])
+
+    runfiles_group_policy(name = name + "_conflict", buckets = [leaf], exclude_buckets = [leaf], tags = ["manual"])
+    runfiles_group_policy(name = name + "_combine", buckets = [":" + name + "_both"])
+    _configured(name = name + "_partial", hints = [":" + name + "_combine"], runfiles_group_policy = ":" + name + "_drop_a", tags = ["manual"])
+    runfiles_group_bucket(name = name + "_missing", include = ["//missing/..."], require_match = True)
+    runfiles_group_policy(name = name + "_strict", exclude_buckets = [":" + name + "_missing"])
+    _configured(name = name + "_empty_exclusion", runfiles_group_policy = ":" + name + "_strict", tags = ["manual"])
+    runfiles_group_policy(name = name + "_drop_rest", exclude_buckets = [rest])
+    _invalid(name = name + "_bad_rest", case = "drop_executable", policy = ":" + name + "_drop_rest", tags = ["manual"])
+    for suffix, message in [
+        ("conflict", "both buckets and exclude_buckets"),
+        ("partial", "selects 1 of 2 members"),
+        ("bad_rest", "cannot exclude executable group"),
+        ("empty_exclusion", "matched no groups"),
+    ]:
+        target = name + "_" + suffix
+        _failure_test(name = target + "_test", target_under_test = target, message = message)
+        tests.append(target + "_test")
     native.test_suite(name = name, tests = tests)

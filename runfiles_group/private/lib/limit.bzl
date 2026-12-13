@@ -227,6 +227,7 @@ def _result(previous, by_name, executable_group, executable_group_last, members,
         protected = protected,
         members = members,
         bucket_names = getattr(previous, "bucket_names", {}),
+        bucket_origins = getattr(previous, "bucket_origins", {}),
         trace = getattr(previous, "trace", ()),
         budgets = getattr(previous, "budgets", ()) + (budget,),
     )
