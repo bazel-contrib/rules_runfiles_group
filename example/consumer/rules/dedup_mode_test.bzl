@@ -8,16 +8,16 @@ and the groups named in `merged` were already merged, from the expected number o
 raw pieces, before finalize() ran.
 """
 
-load("@rules_runfiles_group//runfiles_group:lib.bzl", "runfiles_groups")
+load("@rules_runfiles_group//runfiles_group:packager.bzl", "packager")
 
 _EagerInfo = provider(
     doc = "Runfiles groups, deduplicated during aspect application.",
-    fields = runfiles_groups.PACKAGER_INFO_FIELDS,
+    fields = packager.PACKAGER_INFO_FIELDS,
 )
 
 _RootInfo = provider(
     doc = "Runfiles groups, deduplicated by finalize() only.",
-    fields = runfiles_groups.PACKAGER_INFO_FIELDS,
+    fields = packager.PACKAGER_INFO_FIELDS,
 )
 
 def _materialize(_ctx, entry):
@@ -31,32 +31,32 @@ def _merge(ctx, name, partials):
     for partial in partials:
         for key in (partial.pieces.to_list() if partial.pieces else [(partial.contributor, partial.handle)]):
             if key in seen:
-                fail("merge of group {} received piece {} twice".format(runfiles_groups.name_str(name), key[0]))
+                fail("merge of group {} received piece {} twice".format(packager.name_str(name), key[0]))
             seen[key] = True
-    return runfiles_groups.union(ctx, [partial.handle for partial in partials])
+    return packager.union(ctx, [partial.handle for partial in partials])
 
-_EAGER_OPS = runfiles_groups.packager_ops(materialize = _materialize, merge = _merge, dedup = "eager")
-_ROOT_OPS = runfiles_groups.packager_ops(materialize = _materialize, merge = _merge, dedup = "root")
+_EAGER_OPS = packager.packager_ops(materialize = _materialize, merge = _merge, dedup = "eager")
+_ROOT_OPS = packager.packager_ops(materialize = _materialize, merge = _merge, dedup = "root")
 
 def _eager_aspect_impl(target, ctx):
-    return [_EagerInfo(**runfiles_groups.aspect_step(target, ctx, _EAGER_OPS, info = _EagerInfo))]
+    return [_EagerInfo(**packager.aspect_step(target, ctx, _EAGER_OPS, info = _EagerInfo))]
 
 def _root_aspect_impl(target, ctx):
-    return [_RootInfo(**runfiles_groups.aspect_step(target, ctx, _ROOT_OPS, info = _RootInfo))]
+    return [_RootInfo(**packager.aspect_step(target, ctx, _ROOT_OPS, info = _RootInfo))]
 
 # Bazel 7 has no toolchains_aspects parameter, and walks no toolchains either.
-_TOOLCHAINS_ASPECTS = {"toolchains_aspects": runfiles_groups.TOOLCHAINS_ASPECTS} if runfiles_groups.TOOLCHAINS_ASPECTS else {}
+_TOOLCHAINS_ASPECTS = {"toolchains_aspects": packager.TOOLCHAINS_ASPECTS} if packager.TOOLCHAINS_ASPECTS else {}
 
 _eager_aspect = aspect(
     implementation = _eager_aspect_impl,
-    attr_aspects = runfiles_groups.ATTR_ASPECTS,
+    attr_aspects = packager.ATTR_ASPECTS,
     provides = [_EagerInfo],
     **_TOOLCHAINS_ASPECTS
 )
 
 _root_aspect = aspect(
     implementation = _root_aspect_impl,
-    attr_aspects = runfiles_groups.ATTR_ASPECTS,
+    attr_aspects = packager.ATTR_ASPECTS,
     provides = [_RootInfo],
     **_TOOLCHAINS_ASPECTS
 )
@@ -67,13 +67,13 @@ def _short_path(file):
 def _signature(resolved):
     return [
         (
-            runfiles_groups.name_str(group.name),
+            packager.name_str(group.name),
             group.kind,
             group.rank,
             group.do_not_merge,
             group.weight,
             group.merge_affinity,
-            sorted([_short_path(f) for f in runfiles_groups.files(group.handle).to_list()]),
+            sorted([_short_path(f) for f in packager.files(group.handle).to_list()]),
         )
         for group in resolved.groups
     ]
@@ -81,8 +81,8 @@ def _signature(resolved):
 def _check_binary(ctx, binary):
     issues = []
     eager_info = binary[_EagerInfo]
-    eager = runfiles_groups.finalize(ctx, eager_info, _EAGER_OPS, aspect_hints = [])
-    root = runfiles_groups.finalize(ctx, binary[_RootInfo], _ROOT_OPS, aspect_hints = [])
+    eager = packager.finalize(ctx, eager_info, _EAGER_OPS, aspect_hints = [])
+    root = packager.finalize(ctx, binary[_RootInfo], _ROOT_OPS, aspect_hints = [])
     if _signature(eager) != _signature(root):
         issues.append("finalized groups differ:\n    eager: {}\n    root:  {}".format(_signature(eager), _signature(root)))
     if eager.executable_group != root.executable_group:
@@ -90,7 +90,7 @@ def _check_binary(ctx, binary):
 
     shared = {}
     for partial in eager_info.shared.to_list():
-        name = runfiles_groups.name_str(partial.name)
+        name = packager.name_str(partial.name)
         if name in shared:
             issues.append("eager shared depset holds group '{}' more than once".format(name))
         shared[name] = partial

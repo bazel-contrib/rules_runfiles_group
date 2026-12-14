@@ -72,9 +72,9 @@ def make_entry(*, name, content, kind = "", rank = RANK_EXECUTABLE, do_not_merge
             from another rule. This is the general form: it is the only one that can
             carry symlinks, root symlinks and empty filenames.
 
-            Consumers read either form through runfiles_groups.files() and
-            runfiles_groups.runfiles().
-        kind: One of runfiles_groups.KINDS. A stable selector for packagers,
+            Consumers read either form through packager.files() and
+            packager.runfiles().
+        kind: One of describe.KINDS. A stable selector for packagers,
             unaffected by renaming. Does not influence ordering or merging. Default "".
         rank: Partial ordering key. Lower rank = earlier layer. Default 0.
         do_not_merge: If True, skip this group during automatic merging. An explicit single-group bucket can still combine it. Default False.
@@ -84,15 +84,15 @@ def make_entry(*, name, content, kind = "", rank = RANK_EXECUTABLE, do_not_merge
             preferred merge partners. "" means no affinity. Default "".
 
     Returns:
-        A RunfilesGroupInfo, for runfiles_groups.node(add = ...).
+        A RunfilesGroupInfo, for describe.node(add = ...).
     """
-    check_name("runfiles_groups.entry", name)
-    content = stored_content("runfiles_groups.entry", content)
-    check_metadata("runfiles_groups.entry", "kind", kind)
-    check_metadata("runfiles_groups.entry", "rank", rank)
-    check_metadata("runfiles_groups.entry", "do_not_merge", do_not_merge)
-    check_metadata("runfiles_groups.entry", "weight", weight)
-    check_metadata("runfiles_groups.entry", "merge_affinity", merge_affinity)
+    check_name("describe.entry", name)
+    content = stored_content("describe.entry", content)
+    check_metadata("describe.entry", "kind", kind)
+    check_metadata("describe.entry", "rank", rank)
+    check_metadata("describe.entry", "do_not_merge", do_not_merge)
+    check_metadata("describe.entry", "weight", weight)
+    check_metadata("describe.entry", "merge_affinity", merge_affinity)
     return RunfilesGroupInfo(
         name = name,
         content = content,
@@ -106,5 +106,5 @@ def make_entry(*, name, content, kind = "", rank = RANK_EXECUTABLE, do_not_merge
 def check_entry(where, entry):
     for field in ENTRY_FIELDS:
         if not hasattr(entry, field):
-            fail(("{}: expected a RunfilesGroupInfo built with runfiles_groups.entry(), " +
+            fail(("{}: expected a RunfilesGroupInfo built with describe.entry(), " +
                   "got a value without field '{}'").format(where, field))

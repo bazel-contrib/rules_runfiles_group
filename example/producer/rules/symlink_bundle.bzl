@@ -9,7 +9,7 @@ DefaultInfo, so the group and default_runfiles describe the same symlinks throug
 distinct SymlinkEntry objects -- as any packager that re-creates runfiles does.
 """
 
-load("@rules_runfiles_group//runfiles_group:lib.bzl", "runfiles_groups")
+load("@rules_runfiles_group//runfiles_group:describe.bzl", "describe")
 
 def _symlink_runfiles(ctx, files):
     return ctx.runfiles(
@@ -17,14 +17,14 @@ def _symlink_runfiles(ctx, files):
         root_symlinks = {"root_links/" + f.basename: f for f in files},
     )
 
-def _describe_symlink_bundle_runfiles(target, ctx):
-    return runfiles_groups.node(add = [runfiles_groups.entry(
+def _describe_symlink_bundle_runfiles(_target, ctx):
+    return describe.node(add = [describe.entry(
         name = ctx.label,
         content = _symlink_runfiles(ctx, ctx.rule.files.srcs),
         kind = "first_party",
     )])
 
-symlink_bundle_runfiles_group_describer = runfiles_groups.make_describer_rule(describe = _describe_symlink_bundle_runfiles)
+symlink_bundle_runfiles_group_describer = describe.make_describer_rule(describe = _describe_symlink_bundle_runfiles)
 
 def _symlink_bundle_impl(ctx):
     return [DefaultInfo(runfiles = _symlink_runfiles(ctx, ctx.files.srcs))]

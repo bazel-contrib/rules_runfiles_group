@@ -5,7 +5,7 @@ by calling the packager's `materialize` operation, and propagates partials up th
 dependency graph inside depsets. Several partials may share a group name -- one
 per contributing target -- and the packager's `merge` operation combines them into
 a merged partial, either where they meet during aspect application or in
-runfiles_groups.finalize(), depending on the packager's `dedup` mode.
+packager.finalize(), depending on the packager's `dedup` mode.
 
 The provider is deliberately not part of the constructor API: runfiles_groups
 builds every partial, so every one in circulation has been validated.

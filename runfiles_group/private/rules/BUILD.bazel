@@ -5,7 +5,7 @@ bzl_library(
     srcs = ["runfiles_group_analysis_test.bzl"],
     visibility = ["//:__subpackages__"],
     deps = [
-        "//runfiles_group/private:lib",
+        "//runfiles_group:packager",
         "//runfiles_group/private/aspects:identity",
         "@bazel_skylib//lib:sets",
     ],

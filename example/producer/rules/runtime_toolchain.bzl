@@ -1,16 +1,16 @@
 """Implementation of the runtime_toolchain and plain_toolchain rules."""
 
-load("@rules_runfiles_group//runfiles_group:lib.bzl", "runfiles_groups")
+load("@rules_runfiles_group//runfiles_group:describe.bzl", "describe")
 
 def _describe_runtime_toolchain_runfiles(target, _ctx):
-    return runfiles_groups.node(add = [runfiles_groups.entry(
+    return describe.node(add = [describe.entry(
         name = "example#runtime",
         content = target[DefaultInfo].default_runfiles,
         kind = "foundation",
-        rank = runfiles_groups.RANK_FOUNDATION,
+        rank = describe.RANK_FOUNDATION,
     )])
 
-runtime_toolchain_runfiles_group_describer = runfiles_groups.make_describer_rule(describe = _describe_runtime_toolchain_runfiles)
+runtime_toolchain_runfiles_group_describer = describe.make_describer_rule(describe = _describe_runtime_toolchain_runfiles)
 
 def _toolchain_impl(ctx):
     runfiles = ctx.runfiles(files = ctx.files.srcs)

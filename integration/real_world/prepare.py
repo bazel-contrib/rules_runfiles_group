@@ -102,28 +102,27 @@ if args.project == "grain":
         ("ml", ["rules_python#pypi/" + name for name in ["jax", "jaxlib", "numpy", "scipy", "ml_dtypes"]], 2),
         ("application", ["//grain:__subpackages__"], 1),
     ]
-    repository = ["@abseil-py//...", "//grain/..."]
 else:
     package = ""
     build = root / "BUILD.bazel"
     binary = ":compiler_uberjar"
     bucket_specs = [("maven", ["@maven//..."], 2), ("application", ["//:__pkg__"], 1)]
-    repository = ["@maven//...", "//..."]
 
 with build.open("a") as output:
     output.write('''
 # RGI validation overlay
 load("@rules_img//img:layer.bzl", "layer_from_binary")
-load("@rules_runfiles_group//runfiles_group:policy.bzl", "grouping", "runfiles_group_bucket", "runfiles_group_policy")
+load("@rules_runfiles_group//runfiles_group:advanced.bzl", "runfiles_group_bucket", weighted_policy = "runfiles_group_policy")
+load("@rules_runfiles_group//runfiles_group:policy.bzl", "runfiles_group_policy")
 ''')
     labels = []
     for suffix, include, maximum in bucket_specs:
         name = "rgi_policy_" + suffix
         output.write(f"runfiles_group_bucket(name={name!r}, include={include!r}, max_groups={maximum}, require_match=True)\n")
         labels.append(":" + name)
-    output.write(f"runfiles_group_policy(name='rgi_policy', buckets={labels!r})\n")
-    output.write(f"runfiles_group_policy(name='rgi_repos', operations=[grouping.by_repo(include={repository!r})])\n")
-    output.write(f"runfiles_group_policy(name='rgi_exclude', exclude_buckets={labels[:1]!r})\n")
+    output.write(f"weighted_policy(name='rgi_policy', buckets={labels!r})\n")
+    output.write("runfiles_group_policy(name='rgi_repos', rest='by_repo')\n")
+    output.write(f"runfiles_group_policy(name='rgi_exclude', drop={labels[0]!r})\n")
     for name, policy, budget in [
         ("excluded", ":rgi_exclude", 8),
         ("unlimited", "@rules_runfiles_group//runfiles_group:auto", 0),
@@ -137,7 +136,7 @@ load("@rules_runfiles_group//runfiles_group:policy.bzl", "grouping", "runfiles_g
     binary = "{binary}",
     path = "/app/run",
     use_runfiles_groups = True,
-    runfiles_group_policy = "{policy}",
+    policy = "{policy}",
     layer_budget = {budget},
 )
 ''')

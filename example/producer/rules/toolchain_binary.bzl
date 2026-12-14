@@ -1,27 +1,27 @@
 """Implementation of the toolchain_binary rule."""
 
-load("@rules_runfiles_group//runfiles_group:lib.bzl", "runfiles_groups")
+load("@rules_runfiles_group//runfiles_group:describe.bzl", "describe")
 
 _RUNTIME = Label("//producer/toolchains:runtime_toolchain_type")
 _TOOL = Label("//producer/toolchains:tool_toolchain_type")
 _MISSING = Label("//producer/toolchains:missing_toolchain_type")
 
 def _describe_toolchain_binary_runfiles(target, ctx):
-    return runfiles_groups.node(
-        add = [runfiles_groups.entry(
+    return describe.node(
+        add = [describe.entry(
             name = ctx.label,
             content = depset([target[DefaultInfo].files_to_run.executable]),
             kind = "first_party",
         )],
         merge_from = [
-            runfiles_groups.merge_from(toolchain = _RUNTIME),
-            runfiles_groups.merge_from(toolchain = _TOOL, fallback = "synthesize"),
-            runfiles_groups.merge_from(toolchain = _MISSING),
+            describe.merge_from(toolchain = _RUNTIME),
+            describe.merge_from(toolchain = _TOOL, fallback = "synthesize"),
+            describe.merge_from(toolchain = _MISSING),
         ],
         executable_group = ctx.label,
     )
 
-toolchain_binary_runfiles_group_describer = runfiles_groups.make_describer_rule(describe = _describe_toolchain_binary_runfiles)
+toolchain_binary_runfiles_group_describer = describe.make_describer_rule(describe = _describe_toolchain_binary_runfiles)
 
 def _toolchain_binary_impl(ctx):
     exe = ctx.actions.declare_file(ctx.label.name)

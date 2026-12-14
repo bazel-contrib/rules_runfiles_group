@@ -80,8 +80,8 @@ def limit(ctx, ops, resolved, *, max_groups, default_weight = 0, merged_group_na
     """Merges groups until at most max_groups remain.
 
     finalize(..., max_groups = N) is this, applied to finalize()'s own result. Call
-    it separately when the limit depends on what finalize() returned -- on whether
-    an executable_group survived the hint policies, say. Merges stay within a
+    it separately when the limit depends on the result of finalize(), such as
+    the number of protected outputs. Merges stay within a
     rank and never touch a do_not_merge group, prefer pairs that share a
     merge_affinity ("" is the shared "no affinity" bucket), and then the two
     lightest by weight. Each merged group is built with one ops.merge call.
@@ -104,12 +104,12 @@ def limit(ctx, ops, resolved, *, max_groups, default_weight = 0, merged_group_na
     Returns:
         struct(groups, by_name, executable_group, group_count).
     """
-    check_ctx("runfiles_groups.limit", ctx)
-    check_ops("runfiles_groups.limit", ops)
+    check_ctx("packager.limit", ctx)
+    check_ops("packager.limit", ops)
     if type(max_groups) != INT_TYPE or max_groups < 0:
-        fail("runfiles_groups.limit: max_groups must be an int >= 0, got ", repr(max_groups))
+        fail("packager.limit: max_groups must be an int >= 0, got ", repr(max_groups))
     if type(default_weight) != INT_TYPE or default_weight < 0:
-        fail("runfiles_groups.limit: default_weight must be an int >= 0, got ", repr(default_weight))
+        fail("packager.limit: default_weight must be an int >= 0, got ", repr(default_weight))
     protected = getattr(resolved, "protected", {})
     members = dict(getattr(resolved, "members", {g.name: (g.name,) for g in resolved.groups}))
     executable_group = resolved.executable_group
@@ -167,9 +167,9 @@ def limit(ctx, ops, resolved, *, max_groups, default_weight = 0, merged_group_na
         heavy_weight = _effective_weight(heavy, default_weight)
         if merged_group_name != None:
             out_name = merged_group_name(lighter, light_weight, heavier, heavy_weight)
-            check_name("runfiles_groups.limit merged_group_name", out_name)
+            check_name("packager.limit merged_group_name", out_name)
             if out_name in by_name:
-                fail("runfiles_groups.limit: merged_group_name({}, {}) returned {}, which is an existing group ({})".format(
+                fail("packager.limit: merged_group_name({}, {}) returned {}, which is an existing group ({})".format(
                     described_name(lighter),
                     described_name(heavier),
                     described_name(out_name),
@@ -224,10 +224,7 @@ def _result(previous, by_name, executable_group, executable_group_last, members,
         by_name,
         executable_group,
         executable_group_last,
-        protected = protected,
+        previous = previous,
         members = members,
-        bucket_names = getattr(previous, "bucket_names", {}),
-        bucket_origins = getattr(previous, "bucket_origins", {}),
-        trace = getattr(previous, "trace", ()),
         budgets = getattr(previous, "budgets", ()) + (budget,),
     )

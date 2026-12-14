@@ -16,6 +16,12 @@ load("//runfiles_group/private/providers:runfiles_group_describer_info.bzl", "Ru
 
 _FALLBACKS = ["ignore", "synthesize"]
 
+def synthesize(*, name, **metadata):
+    """Name and annotate only an opaque dependency's synthesized group."""
+    check_name("describe.synthesize", name)
+    check_overrides("describe.synthesize", metadata)
+    return struct(synthesized = dict(metadata, name = name))
+
 def make_merge_from(attr = None, *, toolchain = None, fallback = "ignore", on_described = None, into = None, regroup = None, **overrides):
     """Describes one attribute or toolchain whose runfiles groups a target merges in.
 
@@ -45,12 +51,13 @@ def make_merge_from(attr = None, *, toolchain = None, fallback = "ignore", on_de
             transitive runtime jars of a foreign JVM rule. It runs on the merging
             target, with the aspect's ctx, for every dependency without a
             describer, files included; build the entry with
-            runfiles_groups.entry(), conventionally named dep.label. A toolchain
-            is not a Target, so it only takes "ignore" or "synthesize".
+            describe.entry(), conventionally named dep.label. A toolchain
+            is not a Target. Use "ignore", "synthesize" or describe.synthesize()
+            to annotate only a synthesized fallback without altering described groups.
         on_described: Optional module-level function (ctx, dep) for attribute
             dependencies that describe their groups. Return "forward" to keep
             the usual groups, None to skip this edge, or one entry built with
-            runfiles_groups.entry() to replace the groups on this edge. Runs on
+            describe.entry() to replace the groups on this edge. Runs on
             the merging target before any relabeling. Without this function,
             described dependencies always forward their groups.
         into: Optional group name every incoming group is renamed to.
@@ -64,20 +71,23 @@ def make_merge_from(attr = None, *, toolchain = None, fallback = "ignore", on_de
             these.
 
     Returns:
-        A struct, for runfiles_groups.node(merge_from = [...]).
+        A struct, for describe.node(merge_from = [...]).
     """
+    synthesized = getattr(fallback, "synthesized", None)
+    if synthesized != None:
+        fallback = "synthesize"
     if (attr == None) == (toolchain == None):
-        fail("runfiles_groups.merge_from: pass exactly one of attr and toolchain")
+        fail("describe.merge_from: pass exactly one of attr and toolchain")
     if toolchain != None:
         if type(toolchain) != LABEL_TYPE:
-            fail("runfiles_groups.merge_from: toolchain must be the Label of a toolchain type, got ", repr(toolchain))
-        where = "runfiles_groups.merge_from(toolchain = {})".format(repr(toolchain))
+            fail("describe.merge_from: toolchain must be the Label of a toolchain type, got ", repr(toolchain))
+        where = "describe.merge_from(toolchain = {})".format(repr(toolchain))
         if fallback not in _FALLBACKS:
             fail("{}: fallback must be one of {}, got {}".format(where, _FALLBACKS, repr(fallback)))
     else:
         if type(attr) != STRING_TYPE or not attr:
-            fail("runfiles_groups.merge_from: attr must be a non-empty attribute name, got ", repr(attr))
-        where = "runfiles_groups.merge_from({})".format(repr(attr))
+            fail("describe.merge_from: attr must be a non-empty attribute name, got ", repr(attr))
+        where = "describe.merge_from({})".format(repr(attr))
         if type(fallback) != FUNCTION_TYPE and fallback not in _FALLBACKS:
             fail("{}: fallback must be one of {} or a function, got {}".format(where, _FALLBACKS, repr(fallback)))
     if on_described != None:
@@ -98,6 +108,7 @@ def make_merge_from(attr = None, *, toolchain = None, fallback = "ignore", on_de
         attr = attr,
         toolchain = toolchain,
         where = where,
+        synthesized = synthesized,
         fallback = fallback,
         on_described = on_described,
         into = into,
@@ -106,19 +117,19 @@ def make_merge_from(attr = None, *, toolchain = None, fallback = "ignore", on_de
         relabels = into != None or regroup != None or len(overrides) > 0,
     )
 
-# Marks a struct as the value of runfiles_groups.node(), so aspect_step() can tell
+# Marks a struct as the value of describe.node(), so aspect_step() can tell
 # a describer that returned something else.
-NODE_MARKER = "runfiles_groups.node"
+NODE_MARKER = "describe.node"
 
 def make_node(*, add = [], merge_from = None, executable_group = None):
     """What a runfiles group describer returns: its own runfiles and its merge edges.
 
     Args:
-        add: List of RunfilesGroupInfo, built with runfiles_groups.entry(): the
+        add: List of RunfilesGroupInfo, built with describe.entry(): the
             runfiles the target ITSELF adds -- its own sources, its own actions'
             outputs. Never a dependency's runfiles: those arrive through
             `merge_from`.
-        merge_from: List of attribute names and/or runfiles_groups.merge_from()
+        merge_from: List of attribute names and/or describe.merge_from()
             values. A bare name means merge_from(name). None (the default) means
             every attribute in the rule's _runfiles_group_attrs, and nothing for
             a rule without it. Toolchains are only merged when named here.
@@ -130,9 +141,9 @@ def make_node(*, add = [], merge_from = None, executable_group = None):
         A struct, for the describer to return.
     """
     if type(add) != LIST_TYPE and type(add) != TUPLE_TYPE:
-        fail("runfiles_groups.node: add must be a list of entries, got ", type(add))
+        fail("describe.node: add must be a list of entries, got ", type(add))
     for entry in add:
-        check_entry("runfiles_groups.node", entry)
+        check_entry("describe.node", entry)
     specs = None
     if merge_from != None:
         specs = []
@@ -141,18 +152,18 @@ def make_node(*, add = [], merge_from = None, executable_group = None):
             if type(spec) == STRING_TYPE:
                 spec = make_merge_from(spec)
             elif type(spec) != STRUCT_TYPE or not hasattr(spec, "relabels"):
-                fail("runfiles_groups.node: merge_from must hold attribute names or runfiles_groups.merge_from() values, got ", type(spec))
+                fail("describe.node: merge_from must hold attribute names or describe.merge_from() values, got ", type(spec))
             if spec.toolchain != None:
                 if spec.toolchain in seen:
-                    fail("runfiles_groups.node: toolchain {} appears in merge_from twice".format(spec.toolchain))
+                    fail("describe.node: toolchain {} appears in merge_from twice".format(spec.toolchain))
                 seen[spec.toolchain] = True
             else:
                 if spec.attr in seen:
-                    fail("runfiles_groups.node: attribute '{}' appears in merge_from twice".format(spec.attr))
+                    fail("describe.node: attribute '{}' appears in merge_from twice".format(spec.attr))
                 seen[spec.attr] = True
             specs.append(spec)
     if executable_group != None:
-        check_name("runfiles_groups.node: executable_group", executable_group)
+        check_name("describe.node: executable_group", executable_group)
     return struct(
         marker = NODE_MARKER,
         add = add,
@@ -164,14 +175,14 @@ def make_describer_rule(*, describe):
     """Makes the rule whose target a rule's _aspect_rule_hints holds.
 
     Args:
-        describe: A module-level def (target, ctx) -> runfiles_groups.node() or
+        describe: A module-level def (target, ctx) -> describe.node() or
             None. See RunfilesGroupDescriberInfo.
 
     Returns:
         A rule. Instantiate it once, next to the rule it describes.
     """
     if type(describe) != FUNCTION_TYPE:
-        fail("runfiles_groups.make_describer_rule: describe must be a function, got ", type(describe))
+        fail("describe.make_describer_rule: describe must be a function, got ", type(describe))
     return rule(
         implementation = lambda ctx: [RunfilesGroupDescriberInfo(describe = describe)],
         doc = "Holds the runfiles group describer of one rule. See RunfilesGroupDescriberInfo.",

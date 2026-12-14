@@ -1,7 +1,8 @@
 """Selector, policy, configuration and budget regression tests."""
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
-load("//runfiles_group:policy.bzl", "grouping", "runfiles_group_bucket", "runfiles_group_policy")
+load("//runfiles_group:advanced.bzl", "grouping", "runfiles_group_bucket", "runfiles_group_policy")
+load("//runfiles_group:policy.bzl", bucket = "runfiles_group_bucket", layout = "runfiles_group_policy")
 load("//runfiles_group:providers.bzl", "RunfilesGroupBucketInfo", "RunfilesGroupPolicyInfo")
 load(":entry.bzl", "make_entry")
 load(":finalize.bzl", "finalize")
@@ -9,7 +10,7 @@ load(":limit.bzl", "limit")
 load(":packager.bzl", "packager_ops")
 load(":partial.bzl", "make_partial")
 load(":policy.bzl", "apply_policy", "policy_report")
-load(":policy_attrs.bzl", "POLICY_ATTRS", "policy_from_ctx")
+load(":policy_attrs.bzl", "POLICY_ATTRS", "policy_from_ctx", "with_policy")
 load(":resolved.bzl", "resolved_groups")
 load(":selector.bzl", "compile_selector", "index_selector", "matches")
 
@@ -118,6 +119,11 @@ def _display_names_impl(ctx):
     asserts.equals(env, ["repo#main"], _displays(single))
     split = resolved_groups([_partial(a, rank = -1), _partial(b)])
     asserts.equals(env, ["repo#main#0", "repo#main#1"], _displays(apply_policy(ctx, _OPS, split, policy)))
+
+    # Advanced buckets retain identity order, even after the global limit.
+    reverse = _policy([_bucket(name = "z", include = ["//foo:a"]), _bucket(name = "a", include = ["//foo:b"])])
+    result = limit(ctx, _OPS, apply_policy(ctx, _OPS, original, reverse), max_groups = 1)
+    asserts.equals(env, ["a", "z"], [g["display_name"] for g in policy_report(result)["groups"]])
     return unittest.end(env)
 
 _display_names_test = unittest.make(_display_names_impl)
@@ -301,13 +307,22 @@ _exclusions_test = unittest.make(_exclusions_impl, attrs = {
 })
 
 def _invalid_impl(ctx):
-    if ctx.attr.case in ["name_at", "name_slash"]:
+    if ctx.attr.case == "attribute_collision":
+        with_policy({"policy": None})
+    elif ctx.attr.case == "multiple_hints":
+        info = struct(owned = depset(), shared = depset(), fallback = None, executable_group = None)
+        finalize(ctx, info, _OPS, aspect_hints = ctx.attr.hints)
+    elif ctx.attr.case == "partial":
+        original = resolved_groups([_partial(Label("//foo:a")), _partial(Label("//foo:b"))])
+        combined = apply_policy(ctx, _OPS, original, ctx.attr.hints[0][RunfilesGroupPolicyInfo])
+        apply_policy(ctx, _OPS, combined, ctx.attr.policy[RunfilesGroupPolicyInfo])
+    elif ctx.attr.case in ["name_at", "name_slash"]:
         _partial("@bad" if ctx.attr.case == "name_at" else "/bad")
     elif ctx.attr.case == "named_repo":
         apply_policy(ctx, _OPS, resolved_groups([_partial("foo")]), _policy([grouping.by_repo(["foo"], require_match = True)]))
     elif ctx.attr.case == "drop_executable":
         exe = Label("//foo:app")
-        original = resolved_groups([_partial(exe)], executable_group = exe)
+        original = resolved_groups([_partial(exe), _partial(Label("//foo:models"))], executable_group = exe)
         apply_policy(ctx, _OPS, original, ctx.attr.policy[RunfilesGroupPolicyInfo])
     elif ctx.attr.pattern:
         compile_selector([ctx.attr.pattern], resolve_label = Label)
@@ -322,7 +337,7 @@ def _invalid_impl(ctx):
         apply_policy(ctx, _OPS, original, _policy(operations))
     return []
 
-_invalid = rule(implementation = _invalid_impl, attrs = {"pattern": attr.string(), "case": attr.string(), "policy": attr.label()})
+_invalid = rule(implementation = _invalid_impl, attrs = dict(POLICY_ATTRS, pattern = attr.string(), case = attr.string(), hints = attr.label_list()))
 
 def _failure_impl(ctx):
     env = analysistest.begin(ctx)
@@ -331,13 +346,12 @@ def _failure_impl(ctx):
 
 _failure_test = analysistest.make(_failure_impl, expect_failure = True, attrs = {"message": attr.string()})
 
-_PolicyTestInfo = provider(doc = "The selected policy and final groups for analysis assertions.", fields = ["resolved", "policy"])
+_PolicyTestInfo = provider(doc = "Final groups for analysis assertions.", fields = ["resolved"])
 
 def _configured_impl(ctx):
     groups = [_partial(Label("//foo:a")), _partial(Label("//foo:b"))]
     info = struct(owned = depset(groups), shared = depset(), fallback = None, executable_group = None)
-    selected = policy_from_ctx(ctx)
-    return [_PolicyTestInfo(resolved = finalize(ctx, info, _OPS, aspect_hints = ctx.attr.hints, policy = selected, max_groups = 1), policy = selected.label)]
+    return [_PolicyTestInfo(resolved = finalize(ctx, info, _OPS, aspect_hints = ctx.attr.hints, max_groups = 1))]
 
 _configured = rule(implementation = _configured_impl, attrs = dict(POLICY_ATTRS, hints = attr.label_list()))
 
@@ -422,6 +436,79 @@ _match_all_test = unittest.make(_match_all_impl, attrs = {
     "repos": attr.label(providers = [RunfilesGroupPolicyInfo]),
 })
 
+def _layout_impl(ctx):
+    env = unittest.begin(ctx)
+    app = Label("//app:main")
+    settings = Label("//app/models:settings")
+    weights = Label("//app/models:weights")
+    original = resolved_groups([
+        _partial(name)
+        for name in [app, settings, weights, "wheel#jax", "wheel#numpy", "runtime", "extra"]
+    ], executable_group = app)
+    result = apply_policy(ctx, _OPS, original, ctx.attr.layout[RunfilesGroupPolicyInfo])
+    result = limit(ctx, _OPS, result, max_groups = 3)
+    report = policy_report(result)
+    asserts.equals(env, ["z", "a", "models", "rest", "app"], [g["display_name"] for g in report["groups"]])
+    asserts.equals(env, [["wheel#jax"], ["wheel#numpy"], [str(weights)], ["extra"], sorted([str(app), str(settings)])], [sorted([m["name"] for m in g["members"]]) for g in report["groups"]])
+    asserts.true(env, report["groups"][-1]["executable"])
+    asserts.true(env, report["budgets"][-1].unmet)
+    asserts.equals(env, "runtime", report["excluded"][0]["members"][0]["name"])
+    asserts.equals(env, str(ctx.attr.wheel.label), report["groups"][0]["bucket"])
+
+    # A packaging policy replaces the hint. A hint replaces the workspace flag.
+    hint = ctx.attr.layout
+    default = ctx.attr._default_runfiles_group_policy
+    asserts.equals(env, hint.label, policy_from_ctx(ctx, [hint]).label)
+    asserts.equals(env, default.label, policy_from_ctx(ctx, [hint], default).label)
+    asserts.equals(env, default.label, policy_from_ctx(ctx, [hint, default], default).label)
+    asserts.equals(env, hint.label, policy_from_ctx(ctx, [ctx.attr.wheel, hint]).label)
+    return unittest.end(env)
+
+_layout_test = unittest.make(_layout_impl, attrs = dict(POLICY_ATTRS, layout = attr.label(), wheel = attr.label()))
+
+def _external_bucket_impl(_ctx):
+    # A provider from a ruleset that supplies only compiled selections.
+    return [RunfilesGroupBucketInfo(include = depset([("named", "wheel#jax")]), exclude = depset())]
+
+_external_bucket = rule(implementation = _external_bucket_impl)
+
+def _stacked_impl(ctx):
+    env = unittest.begin(ctx)
+    a, b = Label("//foo:a"), Label("//foo:b")
+    info = struct(owned = depset([_partial(a), _partial(b)]), shared = depset(), fallback = None, executable_group = None)
+
+    # Finalization selects exactly one policy, even if a caller has already
+    # resolved the hint or explicitly overrides multiple hints.
+    hinted = finalize(ctx, info, _OPS, aspect_hints = [ctx.attr.hint], policy = ctx.attr.hint)
+    asserts.equals(env, 1, len(hinted.trace))
+    explicit = finalize(ctx, info, _OPS, aspect_hints = [ctx.attr.hint, ctx.attr.drop], policy = ctx.attr.rest)
+    asserts.equals(env, [(a, b)], explicit.members.values())
+
+    # Direct policy composition preserves protected groups unless a drop
+    # explicitly selects their complete membership.
+    for policy, count in [(ctx.attr.rest, 2), (ctx.attr.named, 2), (ctx.attr.drop, 1)]:
+        resolved = apply_policy(ctx, _OPS, hinted, policy[RunfilesGroupPolicyInfo])
+        resolved = limit(ctx, _OPS, resolved, max_groups = 1)
+        asserts.true(env, (a,) in resolved.members.values())
+        asserts.equals(env, count, resolved.group_count)
+    for policy in [ctx.attr.by_bucket, ctx.attr.by_pattern]:
+        result = apply_policy(ctx, _OPS, hinted, policy[RunfilesGroupPolicyInfo])
+        asserts.equals(env, [(b,)], result.members.values())
+        asserts.equals(env, {}, result.protected)
+        asserts.equals(env, {}, result.bucket_names)
+        asserts.equals(env, {}, result.bucket_origins)
+        asserts.equals(env, (a,), result.trace[-1].removed)
+    return unittest.end(env)
+
+_stacked_test = unittest.make(_stacked_impl, attrs = {
+    "hint": attr.label(),
+    "rest": attr.label(),
+    "named": attr.label(),
+    "drop": attr.label(),
+    "by_bucket": attr.label(),
+    "by_pattern": attr.label(),
+})
+
 def policy_test_suite(name):
     """Declare unit and analysis tests, including expected analysis failures.
 
@@ -449,6 +536,35 @@ def policy_test_suite(name):
     _policies_test(name = name + "_operations")
     _planning_test(name = name + "_planning")
     tests = [name + "_display_names", name + "_match_all", name + "_bucket_dependencies", name + "_selectors", name + "_operations", name + "_planning"]
+    wheel = ":" + name + "_wheel"
+    _external_bucket(name = name + "_wheel")
+    bucket(name = name + "_hub", includes = [wheel], patterns = ["wheel#numpy"])
+    layout(
+        name = name + "_layout",
+        drop = ["runtime"],
+        groups = {
+            "z": wheel,
+            "a": ":" + name + "_hub",
+            "models": ["-//app/models:settings", "//app/models/..."],
+            "app": ["//app/..."],
+        },
+        rest = "one",
+        require_match = True,
+    )
+    _layout_test(name = name + "_layout_test", layout = ":" + name + "_layout", wheel = wheel)
+    tests.append(name + "_layout_test")
+    for suffix, groups, drop, rest, message in [
+        ("shadow", {"first": ["//foo/..."], "second": ["//foo:app"]}, [], "auto", "already claimed by first"),
+        ("omit_exe", {}, ["//foo:app"], "auto", "cannot exclude executable group"),
+        ("rest_exe", {"models": ["//foo:models"]}, [], "drop", "Add it to groups"),
+        ("missing_drop", {}, ["//absent/..."], "auto", "matched no groups"),
+        ("negative", {"none": ["-//foo/..."]}, [], "auto", "only negative patterns"),
+    ]:
+        target = name + "_layout_" + suffix
+        layout(name = target + "_policy", groups = groups, drop = drop, rest = rest, require_match = True, tags = ["manual"])
+        _invalid(name = target, case = "drop_executable", policy = ":" + target + "_policy", tags = ["manual"])
+        _failure_test(name = target + "_test", target_under_test = target, message = message)
+        tests.append(target + "_test")
     failures = [
         ("//foo:all", "", "use :*"),
         ("@no_such_policy_repo//...", "", "unknown repository"),
@@ -462,6 +578,7 @@ def policy_test_suite(name):
         ("", "exclude", "cannot exclude executable"),
         ("", "named_repo", "matched no groups"),
         ("", "unmatched", "matched no groups"),
+        ("", "attribute_collision", "attribute 'policy' already exists"),
     ]
     for i, (pattern, case, message) in enumerate(failures):
         target = name + "_invalid_" + str(i)
@@ -475,12 +592,27 @@ def policy_test_suite(name):
     # The composed bucket protects a. The inherited exclusion leaves b outside,
     # so they cannot merge even with a total budget of one.
     runfiles_group_policy(name = name + "_assets", buckets = [":" + name + "_composed"])
-    _configured(name = name + "_with_bucket", runfiles_group_policy = ":" + name + "_assets")
+    layout(name = name + "_all_remaining", rest = "one")
+    layout(name = name + "_all_named", groups = {"all": ["*"]}, rest = "one")
+    layout(name = name + "_omit_remaining", rest = "drop")
+    layout(name = name + "_omit_composed", drop = ":" + name + "_composed")
+    layout(name = name + "_omit_a", drop = ["//foo:a"])
+    _stacked_test(
+        name = name + "_stacked",
+        hint = ":" + name + "_assets",
+        rest = ":" + name + "_all_remaining",
+        named = ":" + name + "_all_named",
+        drop = ":" + name + "_omit_remaining",
+        by_bucket = ":" + name + "_omit_composed",
+        by_pattern = ":" + name + "_omit_a",
+    )
+    tests.append(name + "_stacked")
+    _configured(name = name + "_with_bucket", policy = ":" + name + "_assets")
     _configured(name = name + "_default")
-    _configured(name = name + "_auto", runfiles_group_policy = "//runfiles_group:auto")
-    _configured(name = name + "_precedence", hints = [":" + name + "_hint"], runfiles_group_policy = select({"//conditions:default": ":" + name + "_explicit"}))
+    _configured(name = name + "_auto", policy = "//runfiles_group:auto")
+    _configured(name = name + "_precedence", hints = [":" + name + "_hint"], policy = select({"//conditions:default": ":" + name + "_explicit"}))
     native.config_setting(name = name + "_opt", values = {"compilation_mode": "opt"})
-    _configured(name = name + "_select", runfiles_group_policy = select({
+    _configured(name = name + "_select", policy = select({
         ":" + name + "_opt": ":" + name + "_keep",
         "//conditions:default": "//runfiles_group:auto",
     }))
@@ -530,20 +662,35 @@ def policy_test_suite(name):
         ":" + name + "_opt": [leaf],
         "//conditions:default": [],
     }))
-    _configured(name = name + "_drop_config", runfiles_group_policy = ":" + name + "_drop_select")
+    _configured(name = name + "_drop_config", policy = ":" + name + "_drop_select")
     _select_test(name = name + "_drop_select_test", target_under_test = name + "_drop_config", count = 1, check_exclusion = True)
     _exclude_flag_test(name = name + "_drop_flag_test", target_under_test = name + "_default", count = 1, check_exclusion = True)
     tests.extend([name + "_drop_select_test", name + "_drop_flag_test"])
 
     runfiles_group_policy(name = name + "_conflict", buckets = [leaf], exclude_buckets = [leaf], tags = ["manual"])
     runfiles_group_policy(name = name + "_combine", buckets = [":" + name + "_both"])
-    _configured(name = name + "_partial", hints = [":" + name + "_combine"], runfiles_group_policy = ":" + name + "_drop_a", tags = ["manual"])
+    _invalid(name = name + "_partial", case = "partial", hints = [":" + name + "_combine"], policy = ":" + name + "_omit_a", tags = ["manual"])
     runfiles_group_bucket(name = name + "_missing", include = ["//missing/..."], require_match = True)
     runfiles_group_policy(name = name + "_strict", exclude_buckets = [":" + name + "_missing"])
-    _configured(name = name + "_empty_exclusion", runfiles_group_policy = ":" + name + "_strict", tags = ["manual"])
+    _configured(name = name + "_empty_exclusion", policy = ":" + name + "_strict", tags = ["manual"])
+    layout(name = name + "_strict_drop", drop = ":" + name + "_missing")
+    layout(name = name + "_strict_group", groups = {"missing": ":" + name + "_missing"})
+    for mode in ["drop", "group"]:
+        _configured(name = name + "_empty_" + mode, policy = ":" + name + "_strict_" + mode, tags = ["manual"])
+    layout(name = name + "_weighted", groups = {"a": leaf}, tags = ["manual"])
+    layout(name = name + "_drop_conflict", drop = wheel, groups = {"jax": name + "_wheel"}, tags = ["manual"])
+    native.alias(name = name + "_wheel_alias", actual = wheel)
+    layout(name = name + "_duplicate", groups = {"one": wheel, "two": ":" + name + "_wheel_alias"}, tags = ["manual"])
+    _invalid(name = name + "_multiple_hints", case = "multiple_hints", hints = [":" + name + "_hint", "//runfiles_group:auto"], tags = ["manual"])
     runfiles_group_policy(name = name + "_drop_rest", exclude_buckets = [rest])
     _invalid(name = name + "_bad_rest", case = "drop_executable", policy = ":" + name + "_drop_rest", tags = ["manual"])
     for suffix, message in [
+        ("multiple_hints", "expected at most one"),
+        ("drop_conflict", "both drop and groups"),
+        ("duplicate", "both 'one' and 'two'"),
+        ("weighted", "max_groups"),
+        ("empty_drop", "matched no groups"),
+        ("empty_group", "matched no groups"),
         ("conflict", "both buckets and exclude_buckets"),
         ("partial", "selects 1 of 2 members"),
         ("bad_rest", "cannot exclude executable group"),

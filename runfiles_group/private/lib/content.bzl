@@ -44,7 +44,7 @@ def content_files(content):
 
     Note that it deliberately does not include the symlinks, root symlinks, and
     empty filenames of a runfiles-form group. A packager that must place a complete
-    runfiles tree wants runfiles_groups.runfiles() instead.
+    runfiles tree wants packager.runfiles() instead.
 
     Args:
         content: A depset of File or a runfiles object -- an entry's content, or
@@ -101,7 +101,7 @@ def union_contents(ctx, contents):
         if type(content) == DEPSET_TYPE:
             files.append(content)
         else:
-            _check_content("runfiles_groups.union", content)
+            _check_content("packager.union", content)
             runfiles.append(content)
     if not runfiles:
         # Returns the sole part itself when there is only one.

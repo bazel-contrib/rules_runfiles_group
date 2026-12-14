@@ -15,7 +15,7 @@ bzl_library(
     srcs = ["asset_bundle.bzl"],
     visibility = ["//visibility:public"],
     deps = [
-        "@rules_runfiles_group//runfiles_group:lib",
+        "@rules_runfiles_group//runfiles_group:describe",
     ],
 )
 
@@ -30,7 +30,7 @@ bzl_library(
     srcs = ["plain_binary.bzl"],
     visibility = ["//visibility:public"],
     deps = [
-        "@rules_runfiles_group//runfiles_group:lib",
+        "@rules_runfiles_group//runfiles_group:describe",
     ],
 )
 
@@ -39,7 +39,7 @@ bzl_library(
     srcs = ["runtime_toolchain.bzl"],
     visibility = ["//visibility:public"],
     deps = [
-        "@rules_runfiles_group//runfiles_group:lib",
+        "@rules_runfiles_group//runfiles_group:describe",
     ],
 )
 
@@ -48,7 +48,7 @@ bzl_library(
     srcs = ["shared_bundle.bzl"],
     visibility = ["//visibility:public"],
     deps = [
-        "@rules_runfiles_group//runfiles_group:lib",
+        "@rules_runfiles_group//runfiles_group:describe",
     ],
 )
 
@@ -58,7 +58,7 @@ bzl_library(
     visibility = ["//visibility:public"],
     deps = [
         "//producer/providers",
-        "@rules_runfiles_group//runfiles_group:lib",
+        "@rules_runfiles_group//runfiles_group:describe",
     ],
 )
 
@@ -68,7 +68,7 @@ bzl_library(
     visibility = ["//visibility:public"],
     deps = [
         "//producer/providers",
-        "@rules_runfiles_group//runfiles_group:lib",
+        "@rules_runfiles_group//runfiles_group:describe",
     ],
 )
 
@@ -80,7 +80,7 @@ bzl_library(
         ":starlark_runtime",
         "//producer/providers",
         "@hermetic_launcher//launcher:lib_bzl",
-        "@rules_runfiles_group//runfiles_group:lib",
+        "@rules_runfiles_group//runfiles_group:describe",
     ],
 )
 
@@ -89,7 +89,8 @@ bzl_library(
     srcs = ["starlark_runtime.bzl"],
     visibility = ["//visibility:public"],
     deps = [
-        "@rules_runfiles_group//runfiles_group:lib",
+        "@rules_runfiles_group//runfiles_group:describe",
+        "@rules_runfiles_group//runfiles_group:packager",
     ],
 )
 
@@ -99,7 +100,7 @@ bzl_library(
     visibility = ["//visibility:public"],
     deps = [
         ":starlark_runtime",
-        "@rules_runfiles_group//runfiles_group:lib",
+        "@rules_runfiles_group//runfiles_group:describe",
     ],
 )
 
@@ -108,7 +109,7 @@ bzl_library(
     srcs = ["symlink_bundle.bzl"],
     visibility = ["//visibility:public"],
     deps = [
-        "@rules_runfiles_group//runfiles_group:lib",
+        "@rules_runfiles_group//runfiles_group:describe",
     ],
 )
 
@@ -117,7 +118,7 @@ bzl_library(
     srcs = ["toolchain_binary.bzl"],
     visibility = ["//visibility:public"],
     deps = [
-        "@rules_runfiles_group//runfiles_group:lib",
+        "@rules_runfiles_group//runfiles_group:describe",
     ],
 )
 

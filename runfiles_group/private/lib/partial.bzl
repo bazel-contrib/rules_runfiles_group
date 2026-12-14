@@ -55,7 +55,7 @@ def derive(partial, **overrides):
     Returns:
         A new RunfilesGroupPartialInfo.
     """
-    check_overrides("runfiles_groups.derive", overrides)
+    check_overrides("packager.derive", overrides)
     return relabel(partial, overrides)
 
 def _combine_str(a, b):
@@ -105,7 +105,7 @@ def check_partial(where, partial):
     for field in PARTIAL_FIELDS:
         if not hasattr(partial, field):
             fail(("{}: expected a RunfilesGroupPartialInfo, got a value without field '{}'; " +
-                  "edit groups with runfiles_groups.derive()").format(where, field))
+                  "edit groups with packager.derive()").format(where, field))
     check_name(where, partial.name)
     if partial.kind not in KINDS:
         fail("{}: group '{}' has kind {}, expected one of {}".format(where, name_str(partial.name), repr(partial.kind), KINDS))

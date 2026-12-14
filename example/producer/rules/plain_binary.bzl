@@ -9,20 +9,20 @@ It has no _runfiles_group_attrs, so a packager's aspect walks every attribute an
 the describer names the one it merges in from.
 """
 
-load("@rules_runfiles_group//runfiles_group:lib.bzl", "runfiles_groups")
+load("@rules_runfiles_group//runfiles_group:describe.bzl", "describe")
 
 def _describe_plain_binary_runfiles(target, ctx):
-    return runfiles_groups.node(
-        add = [runfiles_groups.entry(
+    return describe.node(
+        add = [describe.entry(
             name = ctx.label,
             content = depset([target[DefaultInfo].files_to_run.executable]),
             kind = "first_party",
         )],
-        merge_from = [runfiles_groups.merge_from("data", fallback = "synthesize")],
+        merge_from = [describe.merge_from("data", fallback = "synthesize")],
         executable_group = ctx.label,
     )
 
-plain_binary_runfiles_group_describer = runfiles_groups.make_describer_rule(describe = _describe_plain_binary_runfiles)
+plain_binary_runfiles_group_describer = describe.make_describer_rule(describe = _describe_plain_binary_runfiles)
 
 def _plain_binary_impl(ctx):
     exe = ctx.actions.declare_file(ctx.label.name)

@@ -21,7 +21,7 @@ runfiles_group_analysis_test(
 """
 
 load("@bazel_skylib//lib:sets.bzl", "sets")
-load("//runfiles_group/private:lib.bzl", "runfiles_groups")
+load("//runfiles_group:packager.bzl", "packager")
 load("//runfiles_group/private/aspects:identity.bzl", "RunfilesGroupIdentityInfo", "runfiles_groups_identity_aspect")
 
 _INDENT = "    "
@@ -63,8 +63,8 @@ def _make_join_group_names(prefix):
     unprefixed = {}
 
     def _join(lighter_name, _lighter_weight, heavier_name, _heavier_weight):
-        lighter = unprefixed.pop(lighter_name, runfiles_groups.name_str(lighter_name))
-        heavier = unprefixed.pop(heavier_name, runfiles_groups.name_str(heavier_name))
+        lighter = unprefixed.pop(lighter_name, packager.name_str(lighter_name))
+        heavier = unprefixed.pop(heavier_name, packager.name_str(heavier_name))
         joined = lighter + "+" + heavier.removeprefix(prefix)
         legal = _legal_join_name(joined)
         if legal != joined:
@@ -83,10 +83,10 @@ def _test_one(ctx, binary_attr):
     # surviving group, so a malformed description fails here with the binary's
     # label rather than inside somebody's packaging rule.
     info = binary_attr[RunfilesGroupIdentityInfo]
-    resolved = runfiles_groups.finalize(
+    resolved = packager.finalize(
         ctx,
         info,
-        runfiles_groups.IDENTITY_OPS,
+        packager.IDENTITY_OPS,
         aspect_hints = [],
         executable_group_last = ctx.attr.executable_group_last,
     )
@@ -97,12 +97,12 @@ def _test_one(ctx, binary_attr):
 
     # Materialized once per group, outside the per-component loop: a group whose
     # contents are a files-only depset has no symlinks, root symlinks or empty
-    # filenames to read, and runfiles_groups.runfiles() is what turns "no symlinks"
+    # filenames to read, and packager.runfiles() is what turns "no symlinks"
     # into the empty depsets the comparison below needs. Doing it inside the loop
     # would build four runfiles objects per group instead of one. The identity
     # packager's handles are the contents themselves.
     groups = [
-        (runfiles_groups.name_str(group.name), runfiles_groups.runfiles(ctx, group.handle))
+        (packager.name_str(group.name), packager.runfiles(ctx, group.handle))
         for group in resolved.groups
     ]
 
@@ -165,10 +165,10 @@ def _test_one(ctx, binary_attr):
 
     # Apply the optional group limit and check the resulting names and count.
     if ctx.attr.max_groups >= 0:
-        resolved = runfiles_groups.finalize(
+        resolved = packager.finalize(
             ctx,
             info,
-            runfiles_groups.IDENTITY_OPS,
+            packager.IDENTITY_OPS,
             aspect_hints = [],
             max_groups = ctx.attr.max_groups,
             merged_group_name = _make_join_group_names(ctx.attr.group_name_prefix),
@@ -194,7 +194,7 @@ def _test_one(ctx, binary_attr):
 
     # Expectations are written as strings in BUILD files, so both name forms are
     # compared in their canonical string form.
-    actual_names = [runfiles_groups.name_str(group.name) for group in resolved.groups]
+    actual_names = [packager.name_str(group.name) for group in resolved.groups]
     if ctx.attr.expected_group_names:
         if actual_names != ctx.attr.expected_group_names:
             success = False
@@ -205,7 +205,7 @@ def _test_one(ctx, binary_attr):
                 _INDENT + str(actual_names),
             )
 
-    actual_executable_group = runfiles_groups.name_str(resolved.executable_group) if resolved.executable_group != None else None
+    actual_executable_group = packager.name_str(resolved.executable_group) if resolved.executable_group != None else None
     if ctx.attr.expected_executable_group and actual_executable_group != ctx.attr.expected_executable_group:
         success = False
         issues.append("expected executable_group '{}' but got {}".format(
@@ -266,7 +266,7 @@ and optionally merge down to a group limit before ordering.
 If set, the test verifies that the ordered group names (after optional merging and rank-based ordering)
 match this list exactly. Applies to all binaries in the test.
 
-Names are compared in canonical string form (runfiles_groups.name_str), so a group
+Names are compared in canonical string form (packager.name_str), so a group
 named by a Label is written as its canonical label string, e.g. "@@//src:lib_a".
 """,
         ),
@@ -274,13 +274,13 @@ named by a Label is written as its canonical label string, e.g. "@@//src:lib_a".
             doc = """\
 If set, the test verifies that the finalized executable_group (after optional
 merging) is exactly this group name, in canonical string form
-(runfiles_groups.name_str) -- so a group named by a Label is written as its
+(packager.name_str) -- so a group named by a Label is written as its
 canonical label string. Applies to all binaries in the test.
 """,
         ),
         "executable_group_last": attr.bool(
             default = True,
-            doc = "Passed to runfiles_groups.finalize(): whether the executable group comes last.",
+            doc = "Passed to packager.finalize(): whether the executable group comes last.",
         ),
         "max_groups": attr.int(
             doc = "If >= 0, finalize with max_groups set to this limit. -1 means no limit.",

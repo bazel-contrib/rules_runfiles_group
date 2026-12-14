@@ -1,8 +1,7 @@
 """Public API for rules that describe their runfiles groups.
 
-This is the subset of //runfiles_group:lib.bzl a rule needs in order to emit a
-runfiles group describer (see RunfilesGroupDescriberInfo). It has nothing for
-consuming the groups; see //runfiles_group:packager.bzl for that.
+Use describe.node to list direct contributions and runtime dependencies.
+For consuming groups see //runfiles_group:packager.bzl.
 
     describe.entry(name, content, kind, rank, do_not_merge, weight, merge_affinity)
         Runfiles this target adds to one group. `content` is either a runfiles
@@ -21,16 +20,22 @@ consuming the groups; see //runfiles_group:packager.bzl for that.
     describe.RANK_FOUNDATION / describe.RANK_SHARED_DEPS / describe.RANK_EXECUTABLE
         Recommended rank anchors (-1000, -100 and 0).
 
-See //runfiles_group:lib.bzl for the full description of the protocol and of group names.
+    describe.synthesize(name = , **metadata)
+        A fallback that names and annotates an opaque dependency only.
+    describe.union(ctx, contents)
+        Combine direct runfiles or depsets while preserving links and empty files.
 """
 
 load("//runfiles_group/private/lib:constants.bzl", "RANK_EXECUTABLE", "RANK_FOUNDATION", "RANK_SHARED_DEPS")
-load("//runfiles_group/private/lib:describe.bzl", "make_describer_rule", "make_merge_from", "make_node")
+load("//runfiles_group/private/lib:content.bzl", "union_contents")
+load("//runfiles_group/private/lib:describe.bzl", "make_describer_rule", "make_merge_from", "make_node", "synthesize")
 load("//runfiles_group/private/lib:entry.bzl", "make_entry")
 load("//runfiles_group/private/providers:runfiles_group_info.bzl", "DEFAULT_METADATA", "KINDS")
 
 describe = struct(
     entry = make_entry,
+    union = union_contents,
+    synthesize = synthesize,
     merge_from = make_merge_from,
     node = make_node,
     make_describer_rule = make_describer_rule,
