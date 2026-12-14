@@ -1,0 +1,9 @@
+{
+  "url": "https://bazel-contrib.github.io/rules_runfiles_group/assets/rules_java/99.0.0-dev.20261214.1.cf4d511/source.tar.gz",
+  "integrity": "sha256-yocR9NM8pOb2Jo6Y/X0i2E02hTl1LT2VUBf6T/2yKPo=",
+  "strip_prefix": "rules_java-cf4d51140163feb3179e3a60a55dc8f291ae286d",
+  "patches": {
+    "0000-set-version.patch": "sha256-BNJCgJBtHs9sMTZW9c8GX6/HskCEXpGUJEu9k7oNs2I="
+  },
+  "patch_strip": 1
+}
