@@ -18,14 +18,14 @@ kinds the right shape rather than a demonstration of them.
 
 `data` is merged in differently: a data target that does not describe its runfiles
 groups gets one synthesized for it, where a dependency attribute's target that does
-not contributes nothing. See runfiles_groups.merge_from().
+not contributes nothing. See describe.merge_from().
 
 attr.label_list_dict is Bazel 9 and newer. On older versions the rule drops
 `optional_features` (see _EXTRA_ATTRS below) rather than lose the rest of the
 demonstration.
 """
 
-load("@rules_runfiles_group//runfiles_group:lib.bzl", "runfiles_groups")
+load("@rules_runfiles_group//runfiles_group:describe.bzl", "describe")
 load("//producer/providers:providers.bzl", "StarlarkInfo")
 
 # Same ruleset-wide affinity as starlark_library/starlark_binary: an app's own
@@ -51,12 +51,12 @@ def _runtime_plugin_entry(_ctx, dep):
     runfiles = dep[DefaultInfo].default_runfiles
     if not runfiles.files and not runfiles.symlinks and not runfiles.root_symlinks:
         return None
-    return runfiles_groups.entry(name = dep.label, content = runfiles)
+    return describe.entry(name = dep.label, content = runfiles)
 
 def _describe_starlark_app_runfiles(target, ctx):
-    return runfiles_groups.node(
+    return describe.node(
         # The app's own file, the registry, as a per-target group.
-        add = [runfiles_groups.entry(
+        add = [describe.entry(
             name = ctx.label,
             content = target[DefaultInfo].files,
             kind = "first_party",
@@ -66,16 +66,16 @@ def _describe_starlark_app_runfiles(target, ctx):
         # also a plain dep, say -- is one aspect node, so its partials arrive
         # twice by reference and the depset collapses them.
         merge_from = _DEP_ATTRS + [
-            runfiles_groups.merge_from("data", fallback = "synthesize"),
+            describe.merge_from("data", fallback = "synthesize"),
             # A runtime plugin contributes its runfiles and nothing else, so the
             # generic fallback -- which also claims DefaultInfo.files -- would put
             # files in a group that the app's runfiles never got. The ruleset knows
             # better and synthesizes the group itself.
-            runfiles_groups.merge_from("runtime_plugins", fallback = _runtime_plugin_entry),
+            describe.merge_from("runtime_plugins", fallback = _runtime_plugin_entry),
         ],
     )
 
-starlark_app_runfiles_group_describer = runfiles_groups.make_describer_rule(describe = _describe_starlark_app_runfiles)
+starlark_app_runfiles_group_describer = describe.make_describer_rule(describe = _describe_starlark_app_runfiles)
 
 def _loadpath(target):
     return target[StarlarkInfo].loadpath

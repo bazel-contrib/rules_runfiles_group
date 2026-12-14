@@ -5,9 +5,27 @@ starlark_doc_extract(
 )
 
 starlark_doc_extract(
-    name = "lib",
-    src = "//runfiles_group:lib.bzl",
-    deps = ["//runfiles_group:lib"],
+    name = "describe",
+    src = "//runfiles_group:describe.bzl",
+    deps = ["//runfiles_group:describe"],
+)
+
+starlark_doc_extract(
+    name = "packager",
+    src = "//runfiles_group:packager.bzl",
+    deps = ["//runfiles_group:packager"],
+)
+
+starlark_doc_extract(
+    name = "policy",
+    src = "//runfiles_group:policy.bzl",
+    deps = ["//runfiles_group:policy"],
+)
+
+starlark_doc_extract(
+    name = "advanced",
+    src = "//runfiles_group:advanced.bzl",
+    deps = ["//runfiles_group:advanced"],
 )
 
 starlark_doc_extract(

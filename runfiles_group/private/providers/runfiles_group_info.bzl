@@ -1,6 +1,6 @@
 """Defines RunfilesGroupInfo: runfiles a target adds to a group.
 
-A rule's runfiles group describer returns these in `runfiles_groups.node(add = ...)`.
+A rule's runfiles group describer returns these in `describe.node(add = ...)`.
 Each one describes runfiles the target ITSELF adds -- its own sources, the outputs
 of its own actions -- to one named group. Several targets may add to the same
 group; the packager merges them.
@@ -8,7 +8,7 @@ group; the packager merges them.
 An instance is short-lived: the packager's aspect hands it to the packager's
 `materialize` operation on the same node and drops it.
 
-`runfiles_groups.entry()` is the only supported constructor, so every instance in
+`describe.entry()` is the only supported constructor, so every instance in
 circulation has been validated.
 """
 
@@ -36,7 +36,7 @@ KINDS = [
 ]
 
 # The metadata a group has when its producer doesn't provide it;
-# runfiles_groups.entry()'s defaults.
+# describe.entry()'s defaults.
 DEFAULT_METADATA = struct(
     rank = 0,
     do_not_merge = False,
@@ -55,7 +55,7 @@ group -- "the runfiles this one target contributes" -- and needs no prefix, beca
 a Label is globally unique. A string means a named group that several targets may
 contribute to; prefix those with something unique to your ruleset. Named strings
 must not start with @ or /.
-runfiles_groups.name_str() renders either form as a string.
+packager.name_str() renders either form as a string.
 """,
         "content": """\
 runfiles or depset of File: the contents of this group. A depset is the shorthand

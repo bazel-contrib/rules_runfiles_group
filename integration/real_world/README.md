@@ -5,7 +5,7 @@ known compatibility limitations.
 
 These scripts add validation targets to **disposable checkouts**. They do not
 change the projects' application source. `prepare.py` updates the language rule
-to the runfiles-group producer snapshot, adds the local grouping and image rules,
+dependency, adds the local grouping and image rules,
 and declares five packagings of the same executable with unlimited, automatic,
 protected, repository and excluded-bucket policies.
 
@@ -51,7 +51,16 @@ own `.bazelrc`.
 Grain's Bazel 7 BUILD files use native Python rules. The overlay adds explicit
 rules_python loads so the candidate producer implementation is actually used.
 The application and test source remain unchanged. Protected ML selectors use
-stable distribution names; repository selectors use the project's own mapping.
+stable distribution names. Repository selectors use the project's own mapping.
+
+The registry snapshots predate the split into `describe.bzl` and `packager.bzl`.
+Use the local producer branches with this checkout. Add the corresponding
+option to each build, including the stability check below.
+
+| Project | Bazel option |
+| --- | --- |
+| Grain | `--override_module=rules_python=/path/to/rules_python` |
+| Closure Compiler | `--override_module=rules_java=/path/to/rules_java` |
 
 Build each `rgi_unlimited`, `rgi_auto`, `rgi_protected`, `rgi_by_repo` and `rgi_excluded` target
 printed by `prepare.py`, adding `--output_groups=+runfiles_groups`. For Grain,
@@ -81,8 +90,7 @@ records selector matches, budgets, duplicate paths, and layer digests in
 or compiler from that extraction as the runtime check. This checks representative
 production dependency graphs, not the entirety of either upstream test suite.
 
-To check cache isolation, run the following command. Omit the override to
-use the producer version pinned by the overlay. Additional Bazel build options
+To check cache isolation, run the following command. Additional Bazel build options
 after the result path apply to both builds.
 
 ```sh

@@ -1,5 +1,7 @@
+load("//runfiles_group:policy.bzl", "runfiles_group_policy")
 load("//runfiles_group:runfiles_group_analysis_test.bzl", "runfiles_group_analysis_test")
 load(":edges.bzl", "consumer", "consumer_describer", "library", "library_describer", "ownership_test")
+load(":launcher.bzl", "launcher_binary", "launcher_describer", "launcher_test")
 
 library_describer(name = "library_description")
 
@@ -79,4 +81,28 @@ runfiles_group_analysis_test(
         "fixture#resources",
     ],
     overlapping_group_behavior = "error",
+)
+
+launcher_describer(name = "launcher_description")
+
+runfiles_group_policy(
+    name = "hint",
+    rest = "one",
+)
+
+launcher_binary(name = "helper")
+
+launcher_binary(
+    name = "launcher",
+    aspect_hints = [
+        ":hint",
+        "//runfiles_group:auto",
+    ],
+    deps = [":helper"],
+)
+
+launcher_test(
+    name = "launcher_test",
+    binary = ":launcher",
+    policy = "//runfiles_group:auto",
 )

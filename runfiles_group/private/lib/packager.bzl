@@ -18,8 +18,7 @@ def packager_ops(*, materialize, merge, dedup = "eager"):
     Args:
         materialize: (ctx, entry) -> handle. Called by aspect_step() once per
             RunfilesGroupInfo a target adds, on the target that adds it, and once
-            per synthesized group. It does not see the target: everything it may
-            depend on is in the entry.
+            per synthesized group.
         merge: (ctx, name, partials) -> handle. Combines several partials into one
             group named `name`. The partials' coverages are pairwise disjoint --
             no raw piece reaches merge twice -- so concatenating their handles is
@@ -29,6 +28,8 @@ def packager_ops(*, materialize, merge, dedup = "eager"):
             (or use the partial itself, if it has none). Called
             for partials that share a name, and for groups merged to satisfy
             max_groups -- so it must not assume its inputs share a name.
+            For a launcher-only output, the packaging rule calls merge with
+            the binary label and an empty list. Return a handle for empty content.
         dedup: Where partials that share a group name are combined.
             "eager" (the default): on every target where they meet during aspect
             application. A target forwards a group once when its dependencies
@@ -37,17 +38,17 @@ def packager_ops(*, materialize, merge, dedup = "eager"):
             everything above. A target only flattens when it might have to merge,
             and forwards its dependencies' depsets unchanged when it did not.
             "root": never during aspect application. Everything travels by
-            reference and runfiles_groups.finalize() combines it once, at the root.
+            reference and packager.finalize() combines it once, at the root.
 
     Returns:
         A struct for aspect_step() and finalize().
     """
     if type(materialize) != FUNCTION_TYPE:
-        fail("runfiles_groups.packager_ops: materialize must be a function, got ", type(materialize))
+        fail("packager.packager_ops: materialize must be a function, got ", type(materialize))
     if type(merge) != FUNCTION_TYPE:
-        fail("runfiles_groups.packager_ops: merge must be a function, got ", type(merge))
+        fail("packager.packager_ops: merge must be a function, got ", type(merge))
     if dedup not in _DEDUP_MODES:
-        fail("runfiles_groups.packager_ops: dedup must be one of {}, got {}".format(_DEDUP_MODES, repr(dedup)))
+        fail("packager.packager_ops: dedup must be one of {}, got {}".format(_DEDUP_MODES, repr(dedup)))
     return struct(
         materialize = materialize,
         merge = merge,
@@ -66,8 +67,9 @@ IDENTITY_OPS = packager_ops(
 )
 
 # Pass to provider(fields = ...) for a packager's own provider, and fill it with
-# MyInfo(**runfiles_groups.aspect_step(...)).
+# MyInfo(**packager.aspect_step(...)).
 PACKAGER_INFO_FIELDS = {
+    "aspect_hints": "Optional nonempty aspect_hints of this target. Only the root's hints are inspected.",
     "owned": """\
 depset of RunfilesGroupPartialInfo: per-target groups -- a group named by the
 Label of the target that materialized it on itself.
@@ -80,7 +82,7 @@ With dedup = "eager", each name appears at most once.
     "fallback": """\
 RunfilesGroupPartialInfo or None: for a target that does not describe its groups,
 its DefaultInfo as one synthesized group. Parents use it where they merge with
-fallback = "synthesize"; runfiles_groups.finalize() uses it for such a root.
+fallback = "synthesize"; packager.finalize() uses it for such a root.
 """,
     "executable_group": "Label, str or None: this target's executable_group. Only the root's is used.",
 }
@@ -130,4 +132,4 @@ def check_ctx(where, ctx):
 
 def check_ops(where, ops):
     if type(ops) != STRUCT_TYPE or not hasattr(ops, "materialize") or not hasattr(ops, "merge"):
-        fail("{}: ops must come from runfiles_groups.packager_ops(), got {}".format(where, type(ops)))
+        fail("{}: ops must come from packager.packager_ops(), got {}".format(where, type(ops)))

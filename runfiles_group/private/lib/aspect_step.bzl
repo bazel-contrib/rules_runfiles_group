@@ -32,12 +32,12 @@ def aspect_step(target, ctx, ops, *, info):
     """The body of a packager's aspect implementation.
 
         def _my_aspect_impl(target, ctx):
-            return [MyInfo(**runfiles_groups.aspect_step(target, ctx, _OPS, info = MyInfo))]
+            return [MyInfo(**packager.aspect_step(target, ctx, _OPS, info = MyInfo))]
 
         my_aspect = aspect(
             implementation = _my_aspect_impl,
-            attr_aspects = runfiles_groups.ATTR_ASPECTS,
-            toolchains_aspects = runfiles_groups.TOOLCHAINS_ASPECTS,
+            attr_aspects = packager.ATTR_ASPECTS,
+            toolchains_aspects = packager.TOOLCHAINS_ASPECTS,
             provides = [MyInfo],
         )
 
@@ -51,13 +51,20 @@ def aspect_step(target, ctx, ops, *, info):
     Args:
         target: The aspect's target.
         ctx: The aspect's ctx.
-        ops: From runfiles_groups.packager_ops().
+        ops: From packager.packager_ops().
         info: The packager's own provider, whose fields are PACKAGER_INFO_FIELDS.
 
     Returns:
         A dict of PACKAGER_INFO_FIELDS values.
     """
-    check_ops("runfiles_groups.aspect_step", ops)
+    check_ops("packager.aspect_step", ops)
+
+    # Any visited target can also be a root. Keep a reference only when
+    # it has hints, and let the consuming rule filter its own binary's hints.
+    result = {}
+    aspect_hints = getattr(ctx.rule.attr, "aspect_hints", None)
+    if aspect_hints:
+        result["aspect_hints"] = aspect_hints
 
     # _aspect_rule_hints is shared with other aspects, which may register their
     # own helpers there: only entries carrying RunfilesGroupDescriberInfo count.
@@ -74,14 +81,15 @@ def aspect_step(target, ctx, ops, *, info):
     if describers:
         node = describers[0].describe(target, ctx)
         if node != None and (type(node) != STRUCT_TYPE or getattr(node, "marker", None) != NODE_MARKER):
-            fail("{} ({}): the runfiles group describer must return runfiles_groups.node() or None, got {}".format(ctx.label, ctx.rule.kind, type(node)))
+            fail("{} ({}): the runfiles group describer must return describe.node() or None, got {}".format(ctx.label, ctx.rule.kind, type(node)))
     if node == None:
-        return {
-            "owned": NO_PARTIALS,
-            "shared": NO_PARTIALS,
-            "fallback": _materialize(ctx, ops, synthesized_entry(ctx, target), ctx.label),
-            "executable_group": None,
-        }
+        result.update(
+            owned = NO_PARTIALS,
+            shared = NO_PARTIALS,
+            fallback = _materialize(ctx, ops, synthesized_entry(ctx, target), ctx.label),
+            executable_group = None,
+        )
+        return result
 
     # None: the rule does not list its attributes, so the aspect walks all of them.
     walked = getattr(ctx.rule.attr, "_runfiles_group_attrs", None)
@@ -124,14 +132,14 @@ def aspect_step(target, ctx, ops, *, info):
             dep_info = dep[info] if info in dep else None
             if dep_info != None and dep_info.fallback == None:
                 if spec.on_described != None:
-                    result = spec.on_described(ctx, dep)
-                    if result == None:
+                    contribution = spec.on_described(ctx, dep)
+                    if contribution == None:
                         continue
-                    if result != "forward":
+                    if contribution != "forward":
                         # Like a custom fallback, this piece is materialized on the
                         # parent. Other edges can still forward the original groups.
-                        check_entry("{}: on_described result for {}".format(spec.where, dep.label), result)
-                        shared_in.append(_materialize(ctx, ops, result, dep.label))
+                        check_entry("{}: on_described result for {}".format(spec.where, dep.label), contribution)
+                        shared_in.append(_materialize(ctx, ops, contribution, dep.label))
                         continue
                 owned_in_transitive.append(dep_info.owned)
                 shared_in_transitive.append(dep_info.shared)
@@ -144,7 +152,10 @@ def aspect_step(target, ctx, ops, *, info):
                     check_entry("{}: fallback result".format(spec.where), entry)
                     shared_in.append(_materialize(ctx, ops, entry, dep.label))
             elif synthesize:
-                if dep_info != None:
+                if spec.synthesized != None:
+                    partial = dep_info.fallback if dep_info != None else _materialize(ctx, ops, synthesized_entry(ctx, dep), dep.label)
+                    shared_in.append(relabel(partial, spec.synthesized))
+                elif dep_info != None:
                     # Materialized on the dependency itself, so still owned.
                     owned_in.append(dep_info.fallback)
                 else:
@@ -164,12 +175,13 @@ def aspect_step(target, ctx, ops, *, info):
         for partial in incoming.to_list():
             shared_direct.append(_relabeled(partial, spec, ctx.label))
 
-    return {
-        "owned": _union_partials(owned_direct, owned_transitive),
-        "shared": _shared_partials(ctx, ops, shared_direct, shared_transitive),
-        "fallback": None,
-        "executable_group": node.executable_group,
-    }
+    result.update(
+        owned = _union_partials(owned_direct, owned_transitive),
+        shared = _shared_partials(ctx, ops, shared_direct, shared_transitive),
+        fallback = None,
+        executable_group = node.executable_group,
+    )
+    return result
 
 def _attr_deps(ctx, spec, walked):
     """The Targets in the attribute a merge_from() spec names."""
@@ -181,7 +193,7 @@ def _attr_deps(ctx, spec, walked):
     if value == None:
         # An unset attr.label, or an attribute this Bazel version lacks.
         return []
-    return attr_targets("runfiles_groups.aspect_step: attribute '{}'".format(spec.attr), [value])
+    return attr_targets("packager.aspect_step: attribute '{}'".format(spec.attr), [value])
 
 def _toolchain_deps(ctx, spec, hints, info):
     """The resolved toolchain a merge_from(toolchain = ) spec names, as a one-element list.
@@ -200,7 +212,7 @@ def _toolchain_deps(ctx, spec, hints, info):
         return []
     if info not in toolchain:
         fail(("{} ({}): toolchain {} carries no {}: the packager's aspect must set " +
-              "toolchains_aspects = runfiles_groups.TOOLCHAINS_ASPECTS, which walks toolchains " +
+              "toolchains_aspects = packager.TOOLCHAINS_ASPECTS, which walks toolchains " +
               "on Bazel 8.8+ and 9.2+").format(ctx.label, ctx.rule.kind, spec.toolchain, info))
     return [toolchain]
 

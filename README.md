@@ -53,70 +53,29 @@ bazel_dep(name = "rules_runfiles_group", version = "…")
 
 Tested against Bazel 7, 8, 9 and rolling.
 
-## The providers
-
-| Provider | Returned by | Purpose |
-|----------|-------------|---------|
-| `DefaultInfo` | every rule | The executable and runfiles tree. The fallback for targets that do not describe their groups. |
-| `RunfilesGroupDescriberInfo` | the `_aspect_rule_hints` attribute of participating rules | Holds the function that describes a rule's groups. |
-| `RunfilesGroupInfo` | a describer, in `describe.node(add = ...)` | Runfiles a target adds to one group, with ordering and merge metadata. |
-| `RunfilesGroupPartialInfo` | a packager's aspect | One target's piece of a group, materialized by the packager. |
-| `RunfilesGroupBucketInfo` | a bucket target | Reusable include/exclude depsets, composed through target dependencies. |
-| `RunfilesGroupPolicyInfo` | a policy target | Selects and groups runfiles at the consuming target, also usable in `aspect_hints`. |
-
-The full API reference is generated from the docstrings in
-[`runfiles_group/describe.bzl`](runfiles_group/describe.bzl) (for rules),
-[`runfiles_group/packager.bzl`](runfiles_group/packager.bzl) (for packagers),
-[`runfiles_group/lib.bzl`](runfiles_group/lib.bzl) (both, kept for existing users),
-[`runfiles_group/providers.bzl`](runfiles_group/providers.bzl) and
-[`runfiles_group/identity_packager.bzl`](runfiles_group/identity_packager.bzl). The
-[`example/`](example/) directory is a complete end-to-end demo:
-[`example/producer/`](example/producer/) implements `*_library` and `*_binary` rules,
-[`example/consumer/`](example/consumer/) packaging rules, and
-[`example/src/`](example/src/) holds user-facing `BUILD` files.
-
----
-
 ## For users
 
-**It just works.** You can package any `*_binary`. If its ruleset doesn't describe runfiles groups,
-packaging rules use the flat runfiles from `DefaultInfo`. If it does, you get smarter layer
-splitting with no change to your `BUILD` files.
-
-**Customizing groups.** Use a bucket to keep selected groups separate from the rest of
-the package. For example, in `packaging/BUILD.bazel`, group the application libraries
-while leaving generated code available for automatic merging.
+In `rules_img`, set `use_runfiles_groups = True` and choose a `layer_budget`.
+The default planner keeps large dependencies separate when it can. To put
+models in one layer and everything else in a second layer, set
+`policy = ":layout"` on the packaging rule and add this target in the same
+BUILD file.
 
 ```starlark
-load("@rules_runfiles_group//runfiles_group:policy.bzl", "runfiles_group_bucket", "runfiles_group_policy")
-
-runfiles_group_bucket(
-    name = "application",
-    include = ["//app/..."],
-    exclude = ["//app/generated/..."],
-)
+load("@rules_runfiles_group//runfiles_group:policy.bzl", "runfiles_group_policy")
 
 runfiles_group_policy(
-    name = "service",
-    buckets = [":application"],
-    visibility = ["//visibility:public"],
+    name = "layout",
+    groups = {"models": ["//models/...", "-//models:settings"]},
+    rest = "one",
 )
 ```
 
-Set `runfiles_group_policy = "//packaging:service"` on a supporting packaging rule,
-or set `--@rules_runfiles_group//runfiles_group:default_policy=//packaging:service`
-for the workspace. The bucket produces one protected application group.
-To use weight-aware merging inside the bucket, set `max_groups` explicitly.
-Unselected groups still merge automatically. To combine everything else into
-one group, use `buckets = [":application", "@rules_runfiles_group//runfiles_group:match_all"]`.
-
-Each item in `include` or `exclude` is a label pattern such as `//app/...` or
-`@maven//...`, or a named group pattern such as `rules_python#pypi/nvidia_*`.
-Patterns resolve in the BUILD file that declares them. Use `deps` on a bucket
-to inherit patterns from other buckets.
-
-See [Grouping policies](docs/grouping-policies.md) for a complete image example,
-shared policies, reports, and advanced options.
+Settings stay with the application. Omit `rest` for automatic merging.
+The first matching entry in `groups` wins. Each value can be a pattern list
+or a label supplied by another package, for example `"@pypi//jax:runfiles_group"`.
+See [Grouping policies](docs/grouping-policies.md) for examples and a guide
+to reading the report.
 
 ---
 
@@ -271,6 +230,9 @@ libraries land in a group.
   A source or generated file listed directly uses the file's own label. A filegroup
   uses the filegroup label and keeps all its files together. Participating rules
   still supply their own groups.
+- `describe.synthesize(name = "my_rules#runtime", rank = describe.RANK_FOUNDATION)`
+  names and annotates only the fallback. This is useful for a toolchain that
+  may eventually describe its own groups.
 - A module-level function `(ctx, dep) -> RunfilesGroupInfo | None` synthesizes the group itself,
   for a ruleset that knows better than `DefaultInfo` what such a dependency contributes at
   runtime. Use `name = dep.label` for per-target content so users can select it
@@ -285,8 +247,8 @@ merged in with `fallback = "synthesize"` or a fallback function, or a packager w
 holding its files.
 
 **`on_described`** lets an attribute use different runfiles from the ones a dependency
-normally describes. Existing producers need no migration. Without this option a described
-dependency still forwards all its groups, even with a custom `fallback`.
+normally describes. By default, a described dependency forwards all its groups,
+even with a custom `fallback`.
 
 Pass a module-level function `(ctx, dep)` that runs on the merging target once per described
 dependency on that attribute. It can return
@@ -481,9 +443,9 @@ describe.node(
 )
 ```
 
-`packager.finalize()` fails if it names no surviving group, so it cannot go stale after a
-rename or a merge; `None` leaves the choice to the packager. Only the **root** target's counts, so a
-binary used as another binary's `data` can't claim the outer entrypoint.
+Only the root's choice applies. If omitted, the planner uses the binary's
+own label group, or reserves a separate launcher output if there is none.
+An invalid explicit name or a policy that drops the executable group fails analysis.
 
 ### Testing your implementation
 
@@ -518,11 +480,52 @@ runfiles_group_analysis_test(
 
 ## For packaging rule authors
 
-### Writing a packager
+### Package runfiles at the root
 
-A packager is two operations, a provider and an aspect. This module does not ship your aspect:
-every packager needs its own provider, because two aspects returning the same provider on one
-target collide.
+Attach `packager.aspect` to the binary. Use `packager.with_policy(attrs)`
+to add the policy attributes and check for name conflicts.
+The plan contains ordered outputs. Use `packager.runfiles(ctx, output)` to
+preserve symlinks and empty filenames, or `packager.files(output)` for a
+manifest. For an executable, add the launcher and supporting files to the
+output marked `executable`, which comes last.
+
+```starlark
+load("@rules_runfiles_group//runfiles_group:packager.bzl", "packager")
+
+def _archive_impl(ctx):
+    plan = packager.plan(ctx, ctx.attr.binary, max_groups = ctx.attr.layer_budget or None)
+    archives = [
+        _archive(ctx, out.name, packager.runfiles(ctx, out), out.executable)
+        for out in plan.outputs
+    ]
+    return [
+        DefaultInfo(files = depset(archives)),
+        OutputGroupInfo(runfiles_groups = depset([packager.write_report(ctx, plan)])),
+    ]
+
+archive = rule(
+    implementation = _archive_impl,
+    attrs = packager.with_policy({
+        "binary": attr.label(executable = True, cfg = "target", aspects = [packager.aspect]),
+        "layer_budget": attr.int(),
+    }),
+)
+```
+
+The packaging rule supplies `_archive`. See the [manifest example](example/consumer/rules/fake_package.bzl)
+for a complete implementation. A hard limit requires checking `len(plan.outputs)`
+because protected outputs can exceed the requested budget.
+
+If your rule already uses `policy` for another purpose, you can omit
+`with_policy` and pass a grouping label from your own attribute directly
+to `packager.plan(ctx, binary, policy = ctx.attr.layout)`. In this case,
+the rule does not read the workspace default.
+
+### Reuse artifacts across binaries
+
+To build an artifact on each contributing dependency, define two operations,
+a provider and a custom aspect. Each packager needs a distinct provider to
+avoid collisions on shared targets.
 
 ```starlark
 load("@rules_runfiles_group//runfiles_group:packager.bzl", "packager")
@@ -534,6 +537,9 @@ def _materialize(ctx, entry):
     return struct(layer = layer, files = packager.files(entry.content))
 
 def _merge(ctx, name, partials):
+    if not partials:
+        # The packaging rule needs a place for the launcher only.
+        return struct(layer = None, files = depset())
     # Several partials become one group: concatenate their layers -- their pieces
     # are disjoint -- or rebuild one from the pieces' handles in p.pieces, a
     # depset of (contributor, handle). Called for
@@ -597,96 +603,44 @@ they cost analysis time and memory. `TOOLCHAINS_ASPECTS` likewise walks exactly 
 types in each rule's `_aspect_rule_hints` on Bazel 9, is `["*"]` (every toolchain of every target) on Bazel 8.8+,
 and `[]` before that.
 
-### The finalize step
-
-`packager.finalize()` runs once at the root and is the only place that flattens the intermediate providers into the final set of groups. It:
-
-1. **Takes the fallback** if the root does not describe its groups: one synthesized group, which
-   also carries the executable.
-2. **Combines groups that share a name** — all of them with `dedup = "root"`, only those that met
-   for the first time at the root with `dedup = "eager"` — forwarding identical ones once and
-   merging the rest with your `merge`.
-3. **Applies policies** from every `aspect_hints` entry providing
-   `RunfilesGroupPolicyInfo`, then the selected packaging policy.
-4. **Merges down to `max_groups`**, if given — see [Group count limits](#group-count-limits).
-5. **Orders by `(rank, name)`**, with the executable group last. Before merging, the executable
-   group takes the highest rank of all present groups, so it still merges with the groups at that
-   rank, and it sorts after them: the content that changes with every build goes on top. Pass
-   `executable_group_last = False` to order it like any other group.
-
-It returns `struct(groups, by_name, executable_group, group_count)`, where `groups` are
-`RunfilesGroupPartialInfo` and `executable_group` is one of `by_name`'s keys, or `None`.
+### Plan custom artifacts
 
 ```starlark
-# In an aspect, hints are ctx.rule.attr.aspect_hints; in a rule that cannot see
-# them, pass []. The argument is mandatory on purpose: with a default, the correct
-# call and the one that silently ignores every user hint look identical.
-resolved = packager.finalize(
-    ctx, binary[MyLayersInfo], _OPS, aspect_hints = hints,
-    policy = packager.policy_from_ctx(ctx), max_groups = 5,
-)
-if resolved.group_count > 5:
-    # Only formats with a hard limit need to fail here.
-    fail("could not reduce to 5 groups")
-
+resolved = packager.plan_with_ops(ctx, binary, binary[MyLayersInfo], _OPS, max_groups = 5)
 for group in resolved.groups:
-    # group.name is a Label (per-target) or a string (named); packager.name_str()
-    # renders either. Also: group.kind, group.rank, group.weight, group.merge_affinity,
-    # and group.handle -- whatever your materialize or merge returned.
-    ...
+    layer = group.handle
     if group.name == resolved.executable_group:
-        # Add the executable, the runfiles symlinks and the repo mapping manifest here.
+        # Place the launcher, runfiles links and repository mapping here.
         ...
 ```
 
-Expose [grouping policies](docs/grouping-policies.md) to let users select groups
-in their BUILD file's repository context. Keep the original Label or string for
-group lookups. Use `packager.name_str()` when rendering output keys and reports.
+Both planners and `finalize()` choose a single policy from the packaging rule,
+the root's hint or the workspace default, in that order. The shared aspect step records
+hints, so no second aspect is needed. `packager.write_report(ctx, resolved)`
+also accepts the custom planner's result. The lower-level `finalize` and
+`limit` helpers remain available for specialized integrations.
 
-If ordering is irrelevant to your format, still finalize — that is what honors user hints — and
-treat the order of `resolved.groups` as arbitrary.
+## The providers
 
-The **identity packager** in
-[`runfiles_group/identity_packager.bzl`](runfiles_group/identity_packager.bzl) is the reference
-implementation: its handles are the runfiles contents themselves, and its merge is
-`packager.union()`.
+| Provider | Returned by | Purpose |
+|----------|-------------|---------|
+| `DefaultInfo` | every rule | The executable and runfiles tree. The fallback for targets that do not describe their groups. |
+| `RunfilesGroupDescriberInfo` | the `_aspect_rule_hints` attribute of participating rules | Holds the function that describes a rule's groups. |
+| `RunfilesGroupInfo` | a describer, in `describe.node(add = ...)` | Runfiles a target adds to one group, with ordering and merge metadata. |
+| `RunfilesGroupPartialInfo` | a packager's aspect | One target's piece of a group, materialized by the packager. |
+| `RunfilesGroupBucketInfo` | a bucket target | Reusable include/exclude depsets, composed through target dependencies. |
+| `RunfilesGroupPolicyInfo` | a policy target | Selects and groups runfiles at the consuming target, also usable in `aspect_hints`. |
 
-### Group count limits
-
-`finalize(..., max_groups = N)` aims for at most `N` groups. It picks each merge
-in this order.
-
-1. **Same rank only.** Groups at different ranks never merge.
-2. **Prefer the same `merge_affinity`** (`""` is the shared "no affinity" bucket). It only merges
-   across affinities when no same-affinity pair remains at any rank.
-3. **Lightest first**, by `weight`.
-
-Each merged group is built with one call to your `merge`, however many steps produced it. When the limit depends on
-`finalize()`'s result — reserving a layer for the executable only if no group carries it, say —
-call `finalize()` without `max_groups` and then `packager.limit(ctx, ops, resolved,
-max_groups = N)` yourself, with the same `executable_group_last`.
-`do_not_merge` groups and policy-protected outputs are never touched, so `max_groups` may be unreachable — the caller **must**
-check `group_count`. The optional `merged_group_name` callback receives the two names in their
-original form and may return either. For a new string name, use a prefix such as
-`"merged#"` before any rendered labels so the name starts with neither `@` nor `/`.
-
-### Selecting a policy
-
-Add `packager.POLICY_ATTRS` to the consuming rule's attributes and pass
-`policy = packager.policy_from_ctx(ctx)` to `finalize()`. Read these attributes only
-at the consumer, not in the dependency-walking aspect. The explicit attribute accepts
-`select()` and defaults to the `default_policy` label flag in the consumer's configuration.
-A policy can reuse bucket targets in [`exclude_buckets`](docs/grouping-policies.md#leave-groups-out-of-a-package)
-to remove their groups before merging. Package only the surviving groups, even when none remain.
-`packager.policy_report(resolved)` returns JSON-ready membership, exclusion and budget diagnostics.
-Expose them as an output group named `runfiles_groups`.
-
-### Respecting `aspect_hints`
-
-`aspect_hints` is only reachable from an aspect. Your packager's aspect can forward the root's
-`ctx.rule.attr.aspect_hints` in its provider, or a second, non-propagating aspect can.
-[`example/consumer/rules/fake_package.bzl`](example/consumer/rules/fake_package.bzl) does the
-latter.
+The full API reference is generated from the docstrings in
+[`runfiles_group/describe.bzl`](runfiles_group/describe.bzl) (for rules),
+[`runfiles_group/packager.bzl`](runfiles_group/packager.bzl) (for packagers),
+[`runfiles_group/policy.bzl`](runfiles_group/policy.bzl) (BUILD files),
+[`runfiles_group/providers.bzl`](runfiles_group/providers.bzl) and
+[`runfiles_group/identity_packager.bzl`](runfiles_group/identity_packager.bzl). The
+[`example/`](example/) directory is a complete end-to-end demo:
+[`example/producer/`](example/producer/) implements `*_library` and `*_binary` rules,
+[`example/consumer/`](example/consumer/) packaging rules, and
+[`example/src/`](example/src/) holds user-facing `BUILD` files.
 
 ---
 

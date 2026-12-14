@@ -1,7 +1,7 @@
 """Implementation of the starlark_binary rule."""
 
 load("@hermetic_launcher//launcher:lib.bzl", "launcher")
-load("@rules_runfiles_group//runfiles_group:lib.bzl", "runfiles_groups")
+load("@rules_runfiles_group//runfiles_group:describe.bzl", "describe")
 load("//producer/providers:providers.bzl", "StarlarkInfo")
 load(
     ":starlark_runtime.bzl",
@@ -15,7 +15,7 @@ load(
 
 _GROUP_ENTRYPOINT = _GROUP_PREFIX + "entrypoint"
 _RUNTIME_MERGE_FROM = [
-    runfiles_groups.merge_from(toolchain = STARLARK_TOOLCHAIN_TYPE),
+    describe.merge_from(toolchain = STARLARK_TOOLCHAIN_TYPE),
 ] if USE_STARLARK_TOOLCHAIN else runtime_merge_from("_interpreter", "_standard_library")
 
 _RUNTIME_ATTRS = {
@@ -65,22 +65,22 @@ def _describe_starlark_binary_runfiles(target, ctx):
         executable_group = _GROUP_PREFIX + _canonical_repo_name(ctx)
         regroup = _bucket_by_repo
 
-    return runfiles_groups.node(
-        add = [runfiles_groups.entry(
+    return describe.node(
+        add = [describe.entry(
             name = executable_group,
             content = entrypoint_files,
             kind = "first_party",
-            rank = runfiles_groups.RANK_EXECUTABLE,
+            rank = describe.RANK_EXECUTABLE,
             merge_affinity = _AFFINITY,
         )],
         merge_from = _RUNTIME_MERGE_FROM + [
-            runfiles_groups.merge_from("deps", regroup = regroup),
-            runfiles_groups.merge_from("data", fallback = "synthesize", regroup = regroup),
+            describe.merge_from("deps", regroup = regroup),
+            describe.merge_from("data", fallback = "synthesize", regroup = regroup),
         ],
         executable_group = executable_group,
     )
 
-starlark_binary_runfiles_group_describer = runfiles_groups.make_describer_rule(describe = _describe_starlark_binary_runfiles)
+starlark_binary_runfiles_group_describer = describe.make_describer_rule(describe = _describe_starlark_binary_runfiles)
 
 def _entry_repo(name):
     """Canonical repository name a group belongs to, or "" for the main repository."""
@@ -98,8 +98,8 @@ def _rank_by_repo(partial, owner):
     the shared-deps rank.
     """
     if _entry_repo(partial.name) == owner.repo_name:
-        return {"rank": runfiles_groups.RANK_EXECUTABLE - 1}
-    return {"rank": runfiles_groups.RANK_SHARED_DEPS}
+        return {"rank": describe.RANK_EXECUTABLE - 1}
+    return {"rank": describe.RANK_SHARED_DEPS}
 
 def _bucket_by_repo(partial, owner):
     """by_repo: rename every group to its repository's group."""
@@ -109,10 +109,10 @@ def _bucket_by_repo(partial, owner):
         return {
             "name": name,
             "kind": "first_party",
-            "rank": runfiles_groups.RANK_EXECUTABLE,
+            "rank": describe.RANK_EXECUTABLE,
             "merge_affinity": _AFFINITY,
         }
-    return {"name": name, "rank": runfiles_groups.RANK_SHARED_DEPS}
+    return {"name": name, "rank": describe.RANK_SHARED_DEPS}
 
 def _starlark_binary_impl(ctx):
     if USE_STARLARK_TOOLCHAIN:

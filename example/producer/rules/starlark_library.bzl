@@ -1,6 +1,6 @@
 """Implementation of the starlark_library rule."""
 
-load("@rules_runfiles_group//runfiles_group:lib.bzl", "runfiles_groups")
+load("@rules_runfiles_group//runfiles_group:describe.bzl", "describe")
 load("//producer/providers:providers.bzl", "StarlarkInfo")
 
 # All groups produced by this ruleset share a single merge_affinity so that a
@@ -21,8 +21,8 @@ def _describe_starlark_library_runfiles(target, ctx):
         # One *named* group for this library and everything it reaches: its own
         # sources and its deps' and data's groups all go into it.
         # This exists for demo purposes and isn't needed for real implementations.
-        return runfiles_groups.node(
-            add = [runfiles_groups.entry(
+        return describe.node(
+            add = [describe.entry(
                 name = group,
                 content = target[DefaultInfo].files,
                 kind = kind,
@@ -30,14 +30,14 @@ def _describe_starlark_library_runfiles(target, ctx):
                 merge_affinity = own_affinity,
             )] if ctx.rule.files.srcs else [],
             merge_from = [
-                runfiles_groups.merge_from("deps", into = group),
-                runfiles_groups.merge_from("data", fallback = "synthesize", into = group),
+                describe.merge_from("deps", into = group),
+                describe.merge_from("data", fallback = "synthesize", into = group),
             ],
         )
 
-    return runfiles_groups.node(
+    return describe.node(
         # What this library ADDS: its own sources, as a per-target group.
-        add = [runfiles_groups.entry(
+        add = [describe.entry(
             name = ctx.label,
             content = target[DefaultInfo].files,
             kind = kind,
@@ -50,11 +50,11 @@ def _describe_starlark_library_runfiles(target, ctx):
         # In the latter case, "synthesize" generates a group for the data dependency on the fly.
         merge_from = [
             "deps",
-            runfiles_groups.merge_from("data", fallback = "synthesize"),
+            describe.merge_from("data", fallback = "synthesize"),
         ],
     )
 
-starlark_library_runfiles_group_describer = runfiles_groups.make_describer_rule(describe = _describe_starlark_library_runfiles)
+starlark_library_runfiles_group_describer = describe.make_describer_rule(describe = _describe_starlark_library_runfiles)
 
 def _canonical_repo_name(ctx):
     return ctx.label.repo_name or "_main"

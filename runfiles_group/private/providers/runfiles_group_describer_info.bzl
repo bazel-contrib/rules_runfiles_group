@@ -10,7 +10,7 @@ A rule opts in with a private attribute, and optionally a second one:
     "_runfiles_group_attrs": attr.string_list(default = ["deps", "data"]),
 
 where the describer target is an instance of a rule made with
-runfiles_groups.make_describer_rule(describe = ...), and `_runfiles_group_attrs`
+describe.make_describer_rule(describe = ...), and `_runfiles_group_attrs`
 lists every attribute the aspect should walk into. Without it, the aspect walks
 every attribute, and the describer names the ones to merge in from. Toolchain types the aspect
 should walk into (declared in the rule's `toolchains`) are listed in
@@ -19,9 +19,9 @@ should walk into (declared in the rule's `toolchains`) are listed in
 hold helpers for other aspects; entries without RunfilesGroupDescriberInfo are
 ignored, and at most one entry may carry it.
 
-`describe(target, ctx)` is called by runfiles_groups.aspect_step() with the target
+`describe(target, ctx)` is called by packager.aspect_step() with the target
 and the aspect's ctx (rule attributes are under ctx.rule). It returns
-runfiles_groups.node(...), or None to opt out -- the target is then treated like a
+describe.node(...), or None to opt out -- the target is then treated like a
 rule without a describer, whose DefaultInfo becomes one synthesized group.
 
 A describer only DESCRIBES: it should not register actions or build a depset that
@@ -34,6 +34,6 @@ closes over for as long as the provider lives.
 RunfilesGroupDescriberInfo = provider(
     doc = _DOC,
     fields = {
-        "describe": "A module-level function (target, ctx) -> runfiles_groups.node(...) or None.",
+        "describe": "A module-level function (target, ctx) -> describe.node(...) or None.",
     },
 )

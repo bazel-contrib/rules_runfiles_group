@@ -7,22 +7,22 @@ both name their per-target groups by Label without any risk of collision -- ther
 is no prefix to agree on, because a Label is already unique.
 """
 
-load("@rules_runfiles_group//runfiles_group:lib.bzl", "runfiles_groups")
+load("@rules_runfiles_group//runfiles_group:describe.bzl", "describe")
 
 # This ruleset stamps its own module-style affinity on every group it emits.
 _AFFINITY = "asset_bundle"
 
 def _describe_asset_bundle_runfiles(target, ctx):
-    return runfiles_groups.node(add = [runfiles_groups.entry(
+    return describe.node(add = [describe.entry(
         name = ctx.label,
         content = target[DefaultInfo].default_runfiles,
         kind = "first_party",
-        rank = runfiles_groups.RANK_SHARED_DEPS,
+        rank = describe.RANK_SHARED_DEPS,
         weight = ctx.rule.attr.weight if ctx.rule.attr.weight > 0 else None,
         merge_affinity = _AFFINITY,
     )])
 
-asset_bundle_runfiles_group_describer = runfiles_groups.make_describer_rule(describe = _describe_asset_bundle_runfiles)
+asset_bundle_runfiles_group_describer = describe.make_describer_rule(describe = _describe_asset_bundle_runfiles)
 
 def _asset_bundle_impl(ctx):
     runfiles = ctx.runfiles(files = ctx.files.srcs)

@@ -1,12 +1,12 @@
 """Implementation of the shared_bundle rule."""
 
-load("@rules_runfiles_group//runfiles_group:lib.bzl", "runfiles_groups")
+load("@rules_runfiles_group//runfiles_group:describe.bzl", "describe")
 
 _AFFINITY = "shared_bundle"
 
 def _describe_shared_bundle_runfiles(target, ctx):
     # A leaf: it adds to one group and merges nothing in.
-    return runfiles_groups.node(add = [runfiles_groups.entry(
+    return describe.node(add = [describe.entry(
         # A *named* group, so it needs a ruleset prefix: unlike a Label, a string
         # shares one namespace with every other ruleset reachable from a binary.
         name = ctx.rule.attr.group_name,
@@ -16,7 +16,7 @@ def _describe_shared_bundle_runfiles(target, ctx):
         merge_affinity = _AFFINITY,
     )])
 
-shared_bundle_runfiles_group_describer = runfiles_groups.make_describer_rule(describe = _describe_shared_bundle_runfiles)
+shared_bundle_runfiles_group_describer = describe.make_describer_rule(describe = _describe_shared_bundle_runfiles)
 
 def _shared_bundle_impl(ctx):
     return [
@@ -41,7 +41,7 @@ shared_bundle = rule(
             default = "files",
             values = ["files", "runfiles"],
             doc = """\
-Which of runfiles_groups.entry()'s two content forms to hand over: the depset of
+Which of describe.entry()'s two content forms to hand over: the depset of
 File itself ("files", what a files-only group should do) or a runfiles object
 wrapping it
 ("runfiles", what a group that carries symlinks or empty filenames has to do).

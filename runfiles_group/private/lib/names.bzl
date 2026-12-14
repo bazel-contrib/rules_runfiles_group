@@ -68,7 +68,7 @@ def group_names(resolved):
     """Returns the group names of a resolved group set, as sorted strings.
 
     Args:
-        resolved: A resolved group set, from runfiles_groups.finalize().
+        resolved: A resolved group set, from packager.finalize().
 
     Returns:
         A sorted list of canonical name strings. Use resolved.by_name if you need
@@ -83,7 +83,7 @@ def index_by_name_str(resolved):
     a grouping policy so labels resolve in the declaring BUILD file.
 
     Args:
-        resolved: A resolved group set, from runfiles_groups.finalize().
+        resolved: A resolved group set, from packager.finalize().
 
     Returns:
         dict[str, RunfilesGroupPartialInfo].

@@ -197,7 +197,7 @@ def fold(ctx, ops, partials):
     """
     by_name = {}
     for partial in partials:
-        check_partial("runfiles_groups.finalize", partial)
+        check_partial("packager.finalize", partial)
         parts = by_name.get(partial.name)
         if parts == None:
             by_name[partial.name] = [partial]

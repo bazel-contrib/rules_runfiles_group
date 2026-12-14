@@ -1,12 +1,12 @@
 """Implementation of the starlark_toolchain rule."""
 
-load("@rules_runfiles_group//runfiles_group:lib.bzl", "runfiles_groups")
+load("@rules_runfiles_group//runfiles_group:describe.bzl", "describe")
 load(":starlark_runtime.bzl", "runtime_merge_from", "starlark_runtime")
 
 def _describe_starlark_toolchain_runfiles(_target, _ctx):
-    return runfiles_groups.node(merge_from = runtime_merge_from("interpreter", "standard_library"))
+    return describe.node(merge_from = runtime_merge_from("interpreter", "standard_library"))
 
-starlark_toolchain_runfiles_group_describer = runfiles_groups.make_describer_rule(describe = _describe_starlark_toolchain_runfiles)
+starlark_toolchain_runfiles_group_describer = describe.make_describer_rule(describe = _describe_starlark_toolchain_runfiles)
 
 def _starlark_toolchain_impl(ctx):
     runtime = starlark_runtime(ctx, ctx.attr.interpreter, ctx.attr.standard_library)

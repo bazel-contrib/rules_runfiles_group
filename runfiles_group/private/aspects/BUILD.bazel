@@ -4,5 +4,8 @@ bzl_library(
     name = "identity",
     srcs = ["identity.bzl"],
     visibility = ["//:__subpackages__"],
-    deps = ["//runfiles_group/private:lib"],
+    deps = [
+        "//runfiles_group/private/lib:aspect_step",
+        "//runfiles_group/private/lib:packager",
+    ],
 )

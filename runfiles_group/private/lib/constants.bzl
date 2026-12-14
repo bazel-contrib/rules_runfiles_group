@@ -29,6 +29,6 @@ DICT_TYPE = type({})
 ENTRY_FIELDS = ["name", "content", "kind", "rank", "do_not_merge", "weight", "merge_affinity"]
 PARTIAL_FIELDS = ["name", "contributor", "handle", "pieces", "kind", "rank", "do_not_merge", "weight", "merge_affinity"]
 
-# The partial fields a regroup, an override or runfiles_groups.derive() may change.
+# The partial fields a regroup, an override or packager.derive() may change.
 # `handle`, `contributor` and `pieces` belong to the packager and to the aspect.
 RELABEL_FIELDS = ["name", "kind", "rank", "do_not_merge", "weight", "merge_affinity"]
