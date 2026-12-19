@@ -12,7 +12,7 @@ PREFIX="rules_runfiles_group-${TAG:1}"
 ARCHIVE="rules_runfiles_group-$TAG.tar.gz"
 
 # NB: configuration for 'git archive' is in /.gitattributes
-git archive --format=tar --prefix=${PREFIX}/ ${TAG} | gzip > $ARCHIVE
+git archive --format=tar --prefix="${PREFIX}/" "$TAG" | gzip > "$ARCHIVE"
 
 # Add generated API docs to the release, see https://github.com/bazelbuild/bazel-central-registry/issues/5593
 docs="$(mktemp -d)"; targets="$(mktemp)"
@@ -22,7 +22,15 @@ tar --create --auto-compress \
     --directory "$(bazel --output_base="$docs" info bazel-bin)" \
     --file "$GITHUB_WORKSPACE/${ARCHIVE%.tar.gz}.docs.tar.gz" .
 
-cat << EOF
+if [[ "$TAG" == *-rc.* ]]; then
+    cat << EOF
+> [!WARNING]
+> **${TAG} is a release candidate for testing only.** The API may still change.
+> Please wait for the stable release before upgrading downstream dependencies.
+
+EOF
+else
+    cat << EOF
 ## Add to your \`MODULE.bazel\` file:
 
 \`\`\`starlark
@@ -30,3 +38,9 @@ bazel_dep(name = "rules_runfiles_group", version = "${TAG:1}")
 \`\`\`
 
 EOF
+fi
+
+notes="docs/releases/$TAG.md"
+if [[ -f "$notes" ]]; then
+    cat "$notes"
+fi

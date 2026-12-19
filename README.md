@@ -44,8 +44,12 @@ rules → [For rule authors](#for-rule-authors). Authors of packaging rules →
 
 ## Installation
 
-Add the module to your `MODULE.bazel`, taking the version from the
-[releases page](https://github.com/bazel-contrib/rules_runfiles_group/releases):
+Use the [latest stable release](https://github.com/bazel-contrib/rules_runfiles_group/releases/latest)
+for downstream dependencies. Release candidates are for testing only.
+The examples below use the new grouping API. For the previous API, see the
+[v0.1.0 guide](https://github.com/bazel-contrib/rules_runfiles_group/blob/v0.1.0/README.md).
+
+Add the stable version to your `MODULE.bazel`.
 
 ```starlark
 bazel_dep(name = "rules_runfiles_group", version = "…")
