@@ -1,0 +1,9 @@
+{
+  "url": "https://bazel-contrib.github.io/rules_runfiles_group/assets/rules_python/99.0.0-dev.20261219.2.933d726/source.tar.gz",
+  "integrity": "sha256-BuOGzO9HK0bzVP+XI6P2tgIx4FM1NDZREkTab7FUreg=",
+  "strip_prefix": "rules_python-933d72663c22600337fff82692e029efa51503b0",
+  "patches": {
+    "0000-set-version.patch": "sha256-2MKMGgLuDoVGWxTSMjb6hK8j/t0DfUaeNTjj/sPTBag="
+  },
+  "patch_strip": 1
+}
