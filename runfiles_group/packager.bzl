@@ -54,7 +54,7 @@ load(
     "packager_ops",
 )
 load("//runfiles_group/private/lib:partial.bzl", "derive")
-load("//runfiles_group/private/lib:policy.bzl", "output_names", "policy_report")
+load("//runfiles_group/private/lib:policy.bzl", "default_group_hash", "output_names", "policy_report")
 load("//runfiles_group/private/lib:policy_attrs.bzl", "POLICY_ATTRS", "policy_from_ctx", "with_policy")
 load("//runfiles_group/private/lib:resolved.bzl", "resolved_groups")
 load("//runfiles_group/private/providers:runfiles_group_info.bzl", "DEFAULT_METADATA", "KINDS")
@@ -71,12 +71,16 @@ def _plan_with_ops(ctx, binary, info, ops, *, max_groups = None, policy = None):
         max_groups = max_groups,
     )
 
-def _plan(ctx, binary, *, max_groups = None, policy = None):
-    """Resolve the binary's groups into ordered outputs using packager.aspect."""
+def _plan(ctx, binary, *, max_groups = None, policy = None, hash_fn = default_group_hash):
+    """Resolve the binary's groups into ordered outputs using packager.aspect.
+
+    For unnamed merges, hash_fn takes the sorted member names as separate
+    strings and returns an integer. The default uses Starlark's hash().
+    """
     resolved = _plan_with_ops(ctx, binary, binary[RunfilesGroupIdentityInfo], IDENTITY_OPS, policy = policy, max_groups = max_groups)
     outputs = []
     names = {}
-    displays = output_names(resolved)
+    displays = output_names(resolved, hash_fn = hash_fn)
     for group in resolved.groups:
         name = displays[group.name]
         if name in names:
@@ -94,10 +98,18 @@ def _plan(ctx, binary, *, max_groups = None, policy = None):
         ))
     return struct(outputs = outputs, budgets = resolved.budgets, _resolved = resolved, _names = displays)
 
-def _write_report(ctx, plan):
-    """Write membership and budget diagnostics for either kind of plan."""
+def _write_report(ctx, plan, *, hash_fn = default_group_hash):
+    """Write membership and budget diagnostics for either kind of plan.
+
+    Pass hash_fn here for plan_with_ops(). For plan(), reuse the output names
+    already computed by the planner.
+    """
     report = ctx.actions.declare_file(ctx.label.name + ".runfiles_groups.json")
-    diagnostics = policy_report(getattr(plan, "_resolved", plan), displays = getattr(plan, "_names", None))
+    diagnostics = policy_report(
+        getattr(plan, "_resolved", plan),
+        displays = getattr(plan, "_names", None),
+        hash_fn = hash_fn,
+    )
     ctx.actions.write(report, json.encode_indent(diagnostics))
     return report
 

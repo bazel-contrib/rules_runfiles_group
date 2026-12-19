@@ -101,7 +101,8 @@ def _display_names_impl(ctx):
     merged = limit(ctx, _OPS, original, max_groups = 1)
     report = policy_report(merged)["groups"][0]
     asserts.equals(env, {"type": "label", "name": str(a)}, report["identity"])
-    asserts.true(env, report["display_name"].startswith("merged#"))
+    expected = hash(json.encode([str(a), str(b)])) & 0xffffffff
+    asserts.equals(env, "merged#%x" % expected, report["display_name"])
     asserts.equals(env, [str(a), str(b)], _displays(original))
 
     # Different representative, same members. A second limit also keeps the name.
@@ -110,8 +111,22 @@ def _display_names_impl(ctx):
     asserts.equals(env, [b], other.by_name.keys())
     asserts.equals(env, _displays(merged), _displays(other))
     asserts.equals(env, _displays(merged), _displays(limit(ctx, _OPS, merged, max_groups = 1)))
+
+    def _custom_hash(*names):
+        asserts.equals(env, (str(a), str(b)), names)
+        return 0x123456789abcdef
+
+    for result in [merged, other]:
+        custom = policy_report(result, hash_fn = _custom_hash)
+        asserts.equals(env, "merged#123456789abcdef", custom["groups"][0]["display_name"])
     different = resolved_groups([_partial(a, 9), _partial("runtime")])
     asserts.true(env, _displays(merged) != _displays(limit(ctx, _OPS, different, max_groups = 1)))
+
+    # A negative Starlark hash keeps its high bit in the hexadecimal suffix.
+    names = ["app", "runtime"]
+    asserts.true(env, hash(json.encode(names)) < 0)
+    named = resolved_groups([_partial(name) for name in names])
+    asserts.equals(env, ["merged#ee24a6d5"], _displays(limit(ctx, _OPS, named, max_groups = 1)))
 
     # Repository boundaries can yield several outputs with the same short name.
     policy = _policy([grouping.by_repo(["//..."])])
