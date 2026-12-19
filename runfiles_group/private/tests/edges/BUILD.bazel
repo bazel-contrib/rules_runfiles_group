@@ -124,11 +124,29 @@ runfiles_group_analysis_test(
     require_describer = True,
 )
 
+# Two labels register identical FileWrite actions for the same exec path.
 generated(name = "generated")
+
+generated(name = "shared_output")
 
 overlap_test(
     name = "overlap_test",
     src = "edges.bzl",
+    configured = ":generated",
     external_file = "@bazel_skylib//:LICENSE",
     generated = ":generated",
+    shared = ":shared_output",
+)
+
+repeat(
+    name = "shared",
+    a = ":generated",
+    b = ":shared_output",
+)
+
+runfiles_group_analysis_test(
+    name = "shared_test",
+    binaries = [":shared"],
+    overlapping_group_behavior = "error",
+    require_describer = True,
 )
