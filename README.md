@@ -291,9 +291,10 @@ and empty paths. The callback cannot filter a packager's handles, which may alre
 files. Prefer forwarding whenever the original groups fit. A replacement collapses their
 boundaries and metadata, and materializing it at multiple parents can cost extra actions.
 Use consistent group names for overlapping paths and check the result with
-`runfiles_group_analysis_test` and `overlapping_group_behavior = "error"`. The identity
-packager unions same-named contributions, but distinct opaque artifacts can contain the same
-path. Packagers that concatenate artifacts need disjoint content or their own path handling.
+`runfiles_group_analysis_test` and `overlapping_group_behavior = "error"`. A target can add
+several entries with its own label or the same string name. The identity packager unions
+same-named contributions, but distinct opaque artifacts can contain the same path.
+Packagers that concatenate artifacts need disjoint content or their own path handling.
 
 **`into`, `regroup` and metadata overrides** re-label incoming groups, which is how a binary decides
 the grouping its dependencies are packaged with:
@@ -461,7 +462,15 @@ An invalid explicit name or a policy that drops the executable group fails analy
    `root_symlinks`), the union of all groups must equal `DefaultInfo.default_runfiles` exactly. A
    files-only group contributes its files and nothing to the other three, so a rule whose runfiles
    carry symlinks cannot cover them with a depset-form group.
-3. **Overlap** — runfiles appearing in more than one group.
+   Set `require_describer = True` to reject synthesized root fallback even if it is complete.
+3. **Overlap** — two groups claiming one runfiles destination or two different files
+   claiming it within a group. Workspace and root links, ordinary files and synthetic
+   empty files share the same destination space. Repeating the same mapping within
+   one group is valid. For external files the check uses `<repo>/<path>`.
+   It checks explicit links, but cannot see extra `<workspace>/external/<repo>/<path>`
+   aliases that Bazel adds to the manifest with `--legacy_external_runfiles`.
+   Use `--nolegacy_external_runfiles` on Bazel 7 to match the Bazel 8 default
+   and the layout on Bazel 9 and newer.
    `overlapping_group_behavior` picks `"warn"` (default), `"error"` or `"ignore"`.
 4. **Ordering and merging** — asserted with `expected_group_names`, `expected_executable_group`,
    `max_groups` and `expected_group_count`.
@@ -591,7 +600,13 @@ shared by every binary that reaches it. A target whose rule does not describe it
 
 A handle is whatever you need to carry for a group — a `File`, a `struct` of `File`s and depsets, a
 runfiles object. It lives inside a depset element, so it **must be immutable**: no lists, no dicts.
-Both operations must be module-level `def`s.
+Prefer module-level operations. A packager can also create operations local to one
+`aspect_step()` call, for example to keep an output-name table. The operations run
+synchronously. Keep the table out of the returned handles.
+
+If you defer building artifacts, check the handles returned by `finalize()`.
+It can forward a single contribution without calling `merge`. Build any missing
+artifacts in the packaging rule.
 
 **Where same-named groups are combined.** `aspect_step()` keeps two depsets per target. *Owned*
 groups are named by the Label of the target that materialized them on itself and travel by

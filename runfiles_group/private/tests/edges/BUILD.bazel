@@ -2,6 +2,7 @@ load("//runfiles_group:policy.bzl", "runfiles_group_policy")
 load("//runfiles_group:runfiles_group_analysis_test.bzl", "runfiles_group_analysis_test")
 load(":edges.bzl", "consumer", "consumer_describer", "library", "library_describer", "ownership_test")
 load(":launcher.bzl", "launcher_binary", "launcher_describer", "launcher_test")
+load(":overlap.bzl", "generated", "overlap_test", "repeat", "repeat_describer")
 
 library_describer(name = "library_description")
 
@@ -105,4 +106,29 @@ launcher_test(
     name = "launcher_test",
     binary = ":launcher",
     policy = "//runfiles_group:auto",
+)
+
+repeat_describer(name = "repeat_description")
+
+repeat(
+    name = "repeat",
+    a = "edges.bzl",
+    b = "launcher.bzl",
+)
+
+runfiles_group_analysis_test(
+    name = "repeat_test",
+    binaries = [":repeat"],
+    expected_group_names = ["@@//runfiles_group/private/tests/edges:repeat"],
+    overlapping_group_behavior = "error",
+    require_describer = True,
+)
+
+generated(name = "generated")
+
+overlap_test(
+    name = "overlap_test",
+    src = "edges.bzl",
+    external_file = "@bazel_skylib//:LICENSE",
+    generated = ":generated",
 )

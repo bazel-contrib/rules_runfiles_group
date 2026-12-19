@@ -102,8 +102,8 @@ def aspect_step(target, ctx, ops, *, info):
         specs = [make_merge_from(attr) for attr in walked]
 
     # A partial is owned when it is named by the Label of the target that
-    # materialized it on itself. Owned partials never collide with each other.
-    # Same-named shared pieces meet them at finalize().
+    # materialized it on itself. Multiple owned pieces can come from one
+    # target. They meet each other and same-named shared pieces at finalize().
     owned_direct = []
     owned_transitive = []
     shared_direct = []

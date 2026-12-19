@@ -23,6 +23,7 @@ runfiles_group_analysis_test(
 load("@bazel_skylib//lib:sets.bzl", "sets")
 load("//runfiles_group:packager.bzl", "packager")
 load("//runfiles_group/private/aspects:identity.bzl", "RunfilesGroupIdentityInfo", "runfiles_groups_identity_aspect")
+load(":overlap.bzl", "runfiles_overlaps")
 
 _INDENT = "    "
 
@@ -83,6 +84,8 @@ def _test_one(ctx, binary_attr):
     # surviving group, so a malformed description fails here with the binary's
     # label rather than inside somebody's packaging rule.
     info = binary_attr[RunfilesGroupIdentityInfo]
+    if ctx.attr.require_describer and info.fallback != None:
+        return (False, ["expected a runfiles group description, got a synthesized fallback."])
     resolved = packager.finalize(
         ctx,
         info,
@@ -113,28 +116,9 @@ def _test_one(ctx, binary_attr):
         all_default = sets.make(get_entries(default_runfiles))
         all_grouped = sets.make()
 
-        # Overlap is detected in the same pass, by remembering the first group that
-        # claimed each entry. Intersecting every pair of groups instead meant
-        # flattening and re-hashing every group O(G) times.
-        first_owner = {}
-        overlaps = {}  # (first owner, other group) -> [entries]
-
-        # `group` is the canonical string form, so the diagnostics read the same
-        # whether a group is identified by a Label or by a name.
-        for group, group_runfiles in groups:
+        for _, group_runfiles in groups:
             for item in get_entries(group_runfiles):
                 sets.insert(all_grouped, item)
-                if not check_overlap:
-                    continue
-                owner = first_owner.get(item)
-                if owner == None:
-                    first_owner[item] = group
-                    continue
-                pair = (owner, group)
-                if pair in overlaps:
-                    overlaps[pair].append(item)
-                else:
-                    overlaps[pair] = [item]
 
         if not sets.is_equal(all_default, all_grouped):
             success = False
@@ -151,10 +135,13 @@ def _test_one(ctx, binary_attr):
                     "\n".join([_INDENT + str(item) for item in sets.to_list(extra_in_groups)]),
                 )
 
-        for pair, items in overlaps.items():
+    # Keep component equality above separate from effective destination
+    # ownership. A root link can shadow a workspace link or an ordinary file.
+    if check_overlap:
+        for (first, second), items in runfiles_overlaps(ctx.workspace_name, groups).items():
             msg = (
-                "{}: groups '{}' and '{}' overlap:\n".format(component_name, pair[0], pair[1]) +
-                "\n".join([_INDENT + str(item) for item in items])
+                "groups '{}' and '{}' overlap:\n".format(first, second) +
+                "\n".join([_INDENT + "{}: {} and {}".format(path, a, b) for path, a, b in items])
             )
             if ctx.attr.overlapping_group_behavior == "error":
                 success = False
@@ -251,9 +238,10 @@ root_symlinks) of DefaultInfo.default_runfiles with the union of all groups.
 Finalizing also validates every group and that executable_group, if set, names a
 surviving group.
 
-Additionally, it can warn about entries appearing in multiple groups (overlapping),
-verify the expected ordered group names, verify which group carries the executable,
-and optionally merge down to a group limit before ordering.
+Overlap checks use the canonical destinations of the declared entries. They
+exclude aliases added to the manifest by --legacy_external_runfiles.
+The test can also verify the expected group order and executable group, and
+optionally merge down to a group limit before ordering.
 """,
     attrs = {
         "binaries": attr.label_list(
@@ -302,8 +290,11 @@ For example, with prefix "p#", merging "p#foo" and "p#bar" produces "p#foo+bar" 
 Names are canonicalized first, so this also applies to groups named by a Label.
 """,
         ),
+        "require_describer": attr.bool(
+            doc = "Require each root to return a description. Synthesized fallback dependencies are still allowed.",
+        ),
         "overlapping_group_behavior": attr.string(
-            doc = "How to handle overlapping groups (the same entry being present in more than one group).",
+            doc = "How to handle destinations claimed by different groups or by different files within one group.",
             default = "warn",
             values = ["warn", "ignore", "error"],
         ),

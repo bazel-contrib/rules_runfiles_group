@@ -9,7 +9,8 @@ _DEDUP_MODES = ["eager", "root"]
 def packager_ops(*, materialize, merge, dedup = "eager"):
     """The two operations that make a packager, and where it deduplicates.
 
-    Both operations MUST be module-level defs. Both may register actions on the
+    Operations are called synchronously. They may capture state local to
+    one aspect_step() call for allocating outputs. Both may register actions on the
     ctx they are given, and both return a *handle*: whatever the packager wants to
     carry for a group -- a tar File, a struct of Files, a depset, a runfiles
     object. Handles live inside depset elements, so they MUST be immutable: no
@@ -18,7 +19,12 @@ def packager_ops(*, materialize, merge, dedup = "eager"):
     Args:
         materialize: (ctx, entry) -> handle. Called by aspect_step() once per
             RunfilesGroupInfo a target adds, on the target that adds it, and once
-            per synthesized group.
+            per synthesized group. A target may add multiple entries under
+            its own label or the same string name. Do not key action outputs
+            solely by the group name. Use distinct outputs for partials or
+            defer construction. A single partial can pass through finalize()
+            without a call to merge, so the packaging rule must build any
+            deferred artifacts still missing from the final handles.
         merge: (ctx, name, partials) -> handle. Combines several partials into one
             group named `name`. The partials' coverages are pairwise disjoint --
             no raw piece reaches merge twice -- so concatenating their handles is
