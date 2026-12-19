@@ -230,7 +230,6 @@ bzl_library(
         ":resolve",
         ":resolved",
         ":selector",
-        "@hash63.bzl//:hash63",
     ],
 )
 

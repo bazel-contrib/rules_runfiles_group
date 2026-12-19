@@ -1,6 +1,5 @@
 """Apply grouping policies at the consuming target, without walking files."""
 
-load("@hash63.bzl", "hash63")
 load(":limit.bzl", "limit")
 load(":names.bzl", "described_name", "name_str", "sort_key")
 load(":partial.bzl", "combine", "derive")
@@ -307,11 +306,16 @@ def apply_policy(ctx, ops, resolved, policy, *, default_weight = 0, executable_g
 def _identity(name):
     return dict(type = "label" if type(name) == "Label" else "named", name = name_str(name))
 
-def output_names(resolved):
+def default_group_hash(*names):
+    """Hash the member names as one unambiguous string and return an unsigned 32-bit value."""
+    return hash(json.encode(names)) & 0xffffffff
+
+def output_names(resolved, *, hash_fn = default_group_hash):
     """Name the outputs shared by the packager and the report.
 
     Args:
         resolved: The final groups and their original members.
+        hash_fn: Takes one string per sorted member and returns an integer.
 
     Returns:
         A map from internal identities to output names.
@@ -335,7 +339,7 @@ def output_names(resolved):
             displays[group.name] = name_str(group.name)
         else:
             # Stable across file edits and independent of the merge order.
-            displays[group.name] = "merged#%x" % hash63(*[name_str(n) for n in sorted(members, key = sort_key)])
+            displays[group.name] = "merged#%x" % hash_fn(*[name_str(n) for n in sorted(members, key = sort_key)])
     return displays
 
 def _reported_groups(resolved, displays):
@@ -356,10 +360,12 @@ def _reported_groups(resolved, displays):
         ))
     return groups
 
-def policy_report(resolved, *, displays = None):
+def policy_report(resolved, *, displays = None, hash_fn = default_group_hash):
     """Return JSON-ready membership and budget diagnostics, without file paths."""
+    if displays == None:
+        displays = output_names(resolved, hash_fn = hash_fn)
     return dict(
-        groups = _reported_groups(resolved, displays if displays != None else output_names(resolved)),
+        groups = _reported_groups(resolved, displays),
         matches = [dict(operation = step.operation, groups = [_identity(name) for name in step.matches]) for step in resolved.trace],
         excluded = [dict(
             operation = step.operation,

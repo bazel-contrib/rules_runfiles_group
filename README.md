@@ -516,6 +516,20 @@ The packaging rule supplies `_archive`. See the [manifest example](example/consu
 for a complete implementation. A hard limit requires checking `len(plan.outputs)`
 because protected outputs can exceed the requested budget.
 
+For a merge without a policy name, `packager.plan` generates `merged#<hex>`
+using Starlark's `hash()` on the JSON array of sorted member names. The
+hexadecimal suffix represents the result as an unsigned 32-bit integer.
+To use a wider hash, pass `hash_fn = hash63` from the caller's
+[`hash63.bzl`](https://github.com/fmeum/hash63.bzl) dependency. The function
+receives each member name as a separate string argument and returns an integer.
+`packager.write_report(ctx, plan)` reuses the plan's output names.
+
+[Bazel PR #33088](https://github.com/bazelbuild/bazel/pull/33088) proposes
+`hash2(value, *values)`, a built-in function that returns a non-negative
+128-bit integer. If Bazel adds it, packagers can pass `hash_fn = hash2`
+when their supported Bazel versions provide it. Keeping the choice with the
+packager lets each caller decide when to change its generated names.
+
 If your rule already uses `policy` for another purpose, you can omit
 `with_policy` and pass a grouping label from your own attribute directly
 to `packager.plan(ctx, binary, policy = ctx.attr.layout)`. In this case,
@@ -617,8 +631,11 @@ for group in resolved.groups:
 Both planners and `finalize()` choose a single policy from the packaging rule,
 the root's hint or the workspace default, in that order. The shared aspect step records
 hints, so no second aspect is needed. `packager.write_report(ctx, resolved)`
-also accepts the custom planner's result. The lower-level `finalize` and
-`limit` helpers remain available for specialized integrations.
+also accepts the custom planner's result. To customize merged names with
+`plan_with_ops`, pass the hash function when you generate the report, as in
+`packager.write_report(ctx, resolved, hash_fn = hash63)` or
+`packager.policy_report(resolved, hash_fn = hash63)`.
+The lower-level `finalize` and `limit` helpers remain available for specialized integrations.
 
 ## The providers
 
