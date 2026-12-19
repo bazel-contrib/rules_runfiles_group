@@ -5,8 +5,16 @@ bzl_library(
     srcs = ["runfiles_group_analysis_test.bzl"],
     visibility = ["//:__subpackages__"],
     deps = [
+        ":overlap",
         "//runfiles_group:packager",
         "//runfiles_group/private/aspects:identity",
         "@bazel_skylib//lib:sets",
     ],
+)
+
+bzl_library(
+    name = "overlap",
+    srcs = ["overlap.bzl"],
+    visibility = ["//runfiles_group/private:__subpackages__"],
+    deps = ["@bazel_skylib//lib:paths"],
 )
