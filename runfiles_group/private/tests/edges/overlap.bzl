@@ -59,7 +59,34 @@ def _check_external(ctx):
     if not runfiles_overlaps(ctx.workspace_name, groups + [("dep", rooted)]):
         fail("missed an explicitly declared external alias")
 
+def _check_shared(ctx):
+    a = ctx.file.generated
+    b = ctx.file.shared
+    other = ctx.file.configured
+    if a == b or a.path != b.path or a.owner == b.owner:
+        fail("expected distinct artifacts from two owners of one shared output")
+    if a.short_path != other.short_path or a.path == other.path:
+        fail("expected distinct configurations of the same output")
+    path = a.short_path
+    root = ctx.workspace_name + "/" + path
+    first = ctx.runfiles(files = [a])
+    for equivalent in [
+        ctx.runfiles(files = [b]),
+        ctx.runfiles(symlinks = {path: b}),
+        ctx.runfiles(root_symlinks = {root: b}),
+    ]:
+        groups = [("same", first), ("same", equivalent)]
+        if runfiles_overlaps(ctx.workspace_name, groups):
+            fail("shared action reported as a conflict")
+        if not runfiles_overlaps(ctx.workspace_name, groups + [("other", equivalent)]):
+            fail("a shared output still needs a single group owner")
+        for different in [other, ctx.file.src]:
+            conflicts = runfiles_overlaps(ctx.workspace_name, groups + [("same", ctx.runfiles(files = [different]))])
+            if conflicts != {("same", "same"): {(root, a.path, different.path): True}}:
+                fail("shared actions masked a later conflict: {}".format(conflicts))
+
 def _overlap_test_impl(ctx):
+    _check_shared(ctx)
     _check_external(ctx)
     a = ctx.file.src
     b = ctx.file.generated
@@ -91,5 +118,7 @@ overlap_test = rule(
         "src": attr.label(allow_single_file = True),
         "external_file": attr.label(allow_single_file = True),
         "generated": attr.label(allow_single_file = True),
+        "shared": attr.label(allow_single_file = True),
+        "configured": attr.label(allow_single_file = True, cfg = "exec"),
     },
 )

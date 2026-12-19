@@ -466,7 +466,11 @@ An invalid explicit name or a policy that drops the executable group fails analy
 3. **Overlap** — two groups claiming one runfiles destination or two different files
    claiming it within a group. Workspace and root links, ordinary files and synthetic
    empty files share the same destination space. Repeating the same mapping within
-   one group is valid. For external files the check uses `<repo>/<path>`.
+   one group is valid. Two rules may share a generating action for one output.
+   Within a group, generated artifacts of the same type at the same execution
+   path count as that one output. Bazel checks action compatibility. Matching
+   `short_path` alone is insufficient, and completeness still checks each File.
+   For external files the check uses `<repo>/<path>`.
    It checks explicit links, but cannot see extra `<workspace>/external/<repo>/<path>`
    aliases that Bazel adds to the manifest with `--legacy_external_runfiles`.
    Use `--nolegacy_external_runfiles` on Bazel 7 to match the Bazel 8 default
